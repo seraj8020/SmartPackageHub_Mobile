@@ -5,12 +5,14 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import * as SecureStore from "expo-secure-store";
 import type { RootStackParamList } from "@/app/navigation/types";
 import { resetToRoot } from "@/app/navigation/navigationHelpers";
-import { AuthFormScreen } from "@/features/authentication/components/AuthFormScreen";
+import { AuthMarketingShell } from "@/features/authentication/components/AuthMarketingShell";
 import { SESSION_DURATION_MS } from "@/features/authentication/models/auth.types";
 import { STAFF_NAME_STORAGE_KEY } from "@/features/package-intake/constants";
 import { loginStaff } from "@/features/authentication/services/staffAuthApi";
@@ -22,6 +24,8 @@ import { tokenStorage } from "@/shared/services/tokenStorage";
 import { colors } from "@/shared/theme/colors";
 
 type Props = NativeStackScreenProps<RootStackParamList, "StaffLogin">;
+
+const ACCENT = "#2563EB";
 
 export function StaffLoginScreen({ navigation }: Props) {
   const [username, setUsername] = useState("");
@@ -53,7 +57,6 @@ export function StaffLoginScreen({ navigation }: Props) {
         STAFF_NAME_STORAGE_KEY,
         (session.username || user).trim(),
       );
-      // Clear Launch/login from the stack so hardware back cannot return there.
       resetToRoot(navigation, "StaffApp");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sign in.");
@@ -63,70 +66,131 @@ export function StaffLoginScreen({ navigation }: Props) {
   }
 
   return (
-    <AuthFormScreen>
-      <Text style={styles.title}>Staff sign-in</Text>
+    <AuthMarketingShell
+      subtitle="Hub staff sign-in for society parcel operations."
+      heroScreenRatio={0.44}
+    >
+      <View style={styles.form}>
+        <View style={styles.cardIcon}>
+          <Ionicons name="business-outline" size={20} color={colors.primary} />
+        </View>
+        <Text style={styles.cardTitle}>Staff sign-in</Text>
+        <Text style={styles.cardHint}>Enter your username and password to continue.</Text>
 
-      <TextInput
-        style={styles.input}
-        placeholder="Username"
-        autoCapitalize="none"
-        autoCorrect={false}
-        value={username}
-        onChangeText={setUsername}
-        editable={!loading}
-        placeholderTextColor={colors.textMuted}
-        returnKeyType="next"
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Password"
-        secureTextEntry
-        value={password}
-        onChangeText={setPassword}
-        editable={!loading}
-        placeholderTextColor={colors.textMuted}
-        returnKeyType="done"
-        onSubmitEditing={() => void submit()}
-      />
+        <TextInput
+          style={styles.input}
+          placeholder="Username"
+          autoCapitalize="none"
+          autoCorrect={false}
+          value={username}
+          onChangeText={setUsername}
+          editable={!loading}
+          placeholderTextColor="#94A3B8"
+          returnKeyType="next"
+        />
+        <TextInput
+          style={styles.input}
+          placeholder="Password"
+          secureTextEntry
+          value={password}
+          onChangeText={setPassword}
+          editable={!loading}
+          placeholderTextColor="#94A3B8"
+          returnKeyType="done"
+          onSubmitEditing={() => void submit()}
+        />
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      <Pressable
-        style={[styles.button, loading && styles.buttonDisabled]}
-        onPress={() => void submit()}
-        disabled={loading}
-      >
-        {loading ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.buttonText}>Sign in</Text>
-        )}
-      </Pressable>
-    </AuthFormScreen>
+        <Pressable
+          style={[styles.continueBtn, loading && styles.buttonDisabled]}
+          onPress={() => void submit()}
+          disabled={loading}
+        >
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <>
+              <Text style={styles.continueText}>Continue</Text>
+              <View style={styles.continueArrow}>
+                <Ionicons name="arrow-forward" size={16} color={ACCENT} />
+              </View>
+            </>
+          )}
+        </Pressable>
+
+        <Pressable
+          style={styles.backRow}
+          onPress={() => navigation.navigate("Launch")}
+          disabled={loading}
+        >
+          <Text style={styles.backText}>Back to launch</Text>
+        </Pressable>
+
+        <View style={styles.secureRow}>
+          <Ionicons name="shield-checkmark" size={14} color="#16A34A" />
+          <Text style={styles.secureText}>Your data is 100% secure</Text>
+        </View>
+      </View>
+    </AuthMarketingShell>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 22, fontWeight: "700", color: colors.primary },
-  input: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+  form: { gap: 10 },
+  cardIcon: {
+    width: 40,
+    height: 40,
     borderRadius: 12,
+    backgroundColor: "rgba(28,61,90,0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
+  },
+  cardTitle: { fontSize: 17, fontWeight: "800", color: "#0F172A" },
+  cardHint: { fontSize: 13, color: "#94A3B8", marginBottom: 4 },
+  input: {
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 14,
     color: colors.text,
+    fontSize: 15,
   },
   error: { color: colors.danger, fontSize: 13 },
-  button: {
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    paddingVertical: 14,
+  continueBtn: {
+    marginTop: 6,
+    backgroundColor: ACCENT,
+    borderRadius: 14,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    flexDirection: "row",
     alignItems: "center",
-    minHeight: 48,
     justifyContent: "center",
-    marginTop: 4,
+  },
+  continueText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  continueArrow: {
+    position: "absolute",
+    right: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
   },
   buttonDisabled: { opacity: 0.7 },
-  buttonText: { color: "#fff", fontWeight: "600" },
+  backRow: { alignItems: "center", paddingVertical: 6 },
+  backText: { color: colors.primary, fontWeight: "600", fontSize: 13 },
+  secureRow: {
+    marginTop: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  secureText: { fontSize: 12, color: "#16A34A", fontWeight: "600" },
 });

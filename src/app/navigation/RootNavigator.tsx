@@ -64,7 +64,7 @@ export function RootNavigator() {
         <Stack.Screen
           name="ResidentLogin"
           component={ResidentOtpLoginScreen}
-          options={{ title: "Resident" }}
+          options={{ headerShown: false, title: "Resident" }}
         />
         <Stack.Screen
           name="ResidentRegister"
@@ -74,7 +74,7 @@ export function RootNavigator() {
         <Stack.Screen
           name="StaffLogin"
           component={StaffLoginScreen}
-          options={{ title: "Staff" }}
+          options={{ headerShown: false, title: "Staff" }}
         />
         <Stack.Screen
           name="ResidentApp"

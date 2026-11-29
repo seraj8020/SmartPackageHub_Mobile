@@ -7,12 +7,13 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
 type OtpInputRef = ElementRef<typeof TextInput>;
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/app/navigation/types";
 import { resetToRoot } from "@/app/navigation/navigationHelpers";
-import { AuthFormScreen } from "@/features/authentication/components/AuthFormScreen";
+import { AuthMarketingShell } from "@/features/authentication/components/AuthMarketingShell";
 import { SESSION_DURATION_MS } from "@/features/authentication/models/auth.types";
 import {
   requestResidentLoginOtp,
@@ -29,6 +30,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "ResidentLogin">;
 
 const TEN_MINUTES = 10 * 60;
 const OTP_LENGTH = 6;
+const ACCENT = "#2563EB";
 
 function normalisePhoneNumber(value: string) {
   return value.replace(/\D/g, "").slice(0, 10);
@@ -41,6 +43,7 @@ function formatTime(seconds: number) {
 export function ResidentOtpLoginScreen({ navigation }: Props) {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [otp, setOtp] = useState("");
+  const [agreed, setAgreed] = useState(false);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -53,6 +56,8 @@ export function ResidentOtpLoginScreen({ navigation }: Props) {
   const secondsLeft = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
   const hasExpired = expiresAt !== null && secondsLeft === 0;
   const otpDigits = Array.from({ length: OTP_LENGTH }, (_, index) => otp[index] ?? "");
+  const phoneReady = normalisePhoneNumber(phoneNumber).length === 10;
+  const canContinue = phoneReady && agreed && !sending && !verifying;
 
   useEffect(() => {
     if (!expiresAt || secondsLeft === 0) return;
@@ -69,7 +74,6 @@ export function ResidentOtpLoginScreen({ navigation }: Props) {
   function handleDigitChange(index: number, value: string) {
     const cleaned = value.replace(/\D/g, "");
     if (cleaned.length > 1) {
-      // SMS autofill / paste can deliver the full code into one box.
       updateOtp(cleaned);
       const focusAt = Math.min(cleaned.length, OTP_LENGTH - 1);
       otpRefs.current[focusAt]?.focus();
@@ -108,12 +112,15 @@ export function ResidentOtpLoginScreen({ navigation }: Props) {
       setError("Enter the 10-digit mobile number you used when registering.");
       return;
     }
+    if (!agreed) {
+      setError("Please agree to the Terms & Conditions and Privacy Policy.");
+      return;
+    }
 
     setSending(true);
     setError(null);
     setNotice(null);
     try {
-      // Match web: when SMS is off, API returns the OTP — fill the 6 boxes immediately.
       const developmentOtp = await requestResidentLoginOtp(mobile);
       setDevOtp(developmentOtp ?? null);
       updateOtp(developmentOtp ?? "");
@@ -176,128 +183,260 @@ export function ResidentOtpLoginScreen({ navigation }: Props) {
   }
 
   return (
-    <AuthFormScreen>
-      <Text style={styles.title}>Resident sign-in</Text>
-      <Text style={styles.subtitle}>
-        Enter your mobile number to load your society and packages
-      </Text>
+    <AuthMarketingShell
+      subtitle="Smart parcels. Seamless society logistics."
+      heroScreenRatio={0.44}
+    >
+      <View style={styles.form}>
+        <View style={styles.cardIcon}>
+          <Ionicons name="phone-portrait-outline" size={20} color={ACCENT} />
+        </View>
+        <Text style={styles.cardTitle}>Enter your mobile number</Text>
+        <Text style={styles.cardHint}>We&apos;ll send you a secure PIN to login.</Text>
 
-      <Text style={styles.label}>Mobile number</Text>
-      <View style={styles.phoneRow}>
-        <Text style={styles.phonePrefix}>+91</Text>
-        <TextInput
-          style={styles.phoneInput}
-          placeholder="98765 43210"
-          keyboardType="phone-pad"
-          value={phoneNumber}
-          onChangeText={(value) => setPhoneNumber(normalisePhoneNumber(value))}
-          editable={!sending && !verifying}
-          placeholderTextColor={colors.textMuted}
-          returnKeyType="done"
-          maxLength={10}
-        />
-      </View>
-
-      <Pressable
-        style={[styles.button, sending && styles.buttonDisabled]}
-        onPress={() => void sendCode()}
-        disabled={sending || verifying}
-      >
-        {sending ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.buttonText}>{expiresAt ? "Resend code" : "Send code"}</Text>
-        )}
-      </Pressable>
-
-      <Text style={styles.label}>6-digit code</Text>
-      <View style={styles.otpRow}>
-        {otpDigits.map((digit, index) => (
+        <View style={styles.phoneRow}>
+          <Text style={styles.flag}>🇮🇳</Text>
+          <Text style={styles.phonePrefix}>+91</Text>
+          <View style={styles.phoneDivider} />
           <TextInput
-            key={index}
-            ref={(ref) => {
-              otpRefs.current[index] = ref;
+            style={styles.phoneInput}
+            placeholder="Enter mobile number"
+            keyboardType="phone-pad"
+            value={phoneNumber}
+            onChangeText={(value) => {
+              setPhoneNumber(normalisePhoneNumber(value));
+              setError(null);
             }}
-            style={[
-              styles.otpBox,
-              expiresAt && !hasExpired ? styles.otpBoxActive : null,
-            ]}
-            value={digit}
-            onChangeText={(value) => handleDigitChange(index, value)}
-            onKeyPress={({ nativeEvent }) => handleDigitKeyPress(index, nativeEvent.key)}
-            keyboardType="number-pad"
-            textContentType="oneTimeCode"
-            autoComplete="sms-otp"
-            maxLength={OTP_LENGTH}
-            editable={Boolean(expiresAt) && !hasExpired && !verifying}
-            selectTextOnFocus
-            accessibilityLabel={`Digit ${index + 1} of 6`}
+            editable={!sending && !verifying}
+            placeholderTextColor="#94A3B8"
+            returnKeyType="done"
+            maxLength={10}
           />
-        ))}
+        </View>
+
+        <Pressable
+          style={styles.termsRow}
+          onPress={() => setAgreed((v) => !v)}
+          disabled={sending || verifying}
+        >
+          <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
+            {agreed ? <Ionicons name="checkmark" size={12} color="#fff" /> : null}
+          </View>
+          <Text style={styles.termsText}>
+            I agree to the <Text style={styles.termsLink}>Terms &amp; Conditions</Text> and{" "}
+            <Text style={styles.termsLink}>Privacy Policy</Text>
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[styles.continueBtn, !canContinue && styles.buttonDisabled]}
+          onPress={() => void sendCode()}
+          disabled={!canContinue}
+        >
+          {sending ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <>
+              <Text style={styles.continueText}>
+                {expiresAt ? "Resend code" : "Continue"}
+              </Text>
+              <View style={styles.continueArrow}>
+                <Ionicons name="arrow-forward" size={16} color={ACCENT} />
+              </View>
+            </>
+          )}
+        </Pressable>
+
+        {expiresAt ? (
+          <View style={styles.otpBlock}>
+            <Text style={styles.otpLabel}>Enter 6-digit PIN</Text>
+            <View style={styles.otpRow}>
+              {otpDigits.map((digit, index) => (
+                <TextInput
+                  key={index}
+                  ref={(ref) => {
+                    otpRefs.current[index] = ref;
+                  }}
+                  style={[
+                    styles.otpBox,
+                    expiresAt && !hasExpired ? styles.otpBoxActive : null,
+                  ]}
+                  value={digit}
+                  onChangeText={(value) => handleDigitChange(index, value)}
+                  onKeyPress={({ nativeEvent }) =>
+                    handleDigitKeyPress(index, nativeEvent.key)
+                  }
+                  keyboardType="number-pad"
+                  textContentType="oneTimeCode"
+                  autoComplete="sms-otp"
+                  maxLength={OTP_LENGTH}
+                  editable={Boolean(expiresAt) && !hasExpired && !verifying}
+                  selectTextOnFocus
+                  accessibilityLabel={`Digit ${index + 1} of 6`}
+                />
+              ))}
+            </View>
+            <Text style={[styles.help, hasExpired ? styles.helpExpired : null]}>
+              {hasExpired
+                ? "Code expired. Request a new code."
+                : `Code expires in ${formatTime(secondsLeft)}.${devOtp ? ` Dev OTP: ${devOtp}` : ""}`}
+            </Text>
+
+            <Pressable
+              style={[
+                styles.verifyButton,
+                (verifying || hasExpired || otp.length !== OTP_LENGTH) &&
+                  styles.buttonDisabled,
+              ]}
+              onPress={() => void verifyCode()}
+              disabled={verifying || hasExpired || otp.length !== OTP_LENGTH}
+            >
+              {verifying ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.continueText}>Verify and open inbox</Text>
+              )}
+            </Pressable>
+          </View>
+        ) : null}
+
+        {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+
+        <Pressable
+          style={styles.registerRow}
+          onPress={() => navigation.navigate("ResidentRegister")}
+          disabled={sending || verifying}
+        >
+          <Text style={styles.registerMuted}>Don&apos;t have an account? </Text>
+          <Text style={styles.registerLink}>Register</Text>
+        </Pressable>
+
+        <View style={styles.secureRow}>
+          <Ionicons name="shield-checkmark" size={14} color="#16A34A" />
+          <Text style={styles.secureText}>Your data is 100% secure</Text>
+        </View>
       </View>
-
-      <Text style={[styles.help, hasExpired ? styles.helpExpired : null]}>
-        {expiresAt
-          ? hasExpired
-            ? "Code expired. Request a new code."
-            : `Code expires in ${formatTime(secondsLeft)}.${devOtp ? ` Dev OTP: ${devOtp}` : ""}`
-          : "Request a code to sign in securely."}
-      </Text>
-
-      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <Pressable
-        style={[
-          styles.verifyButton,
-          (verifying || !expiresAt || hasExpired) && styles.buttonDisabled,
-        ]}
-        onPress={() => void verifyCode()}
-        disabled={verifying || !expiresAt || hasExpired}
-      >
-        {verifying ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.buttonText}>Verify and open inbox</Text>
-        )}
-      </Pressable>
-
-      <Pressable
-        style={styles.linkButton}
-        onPress={() => navigation.navigate("ResidentRegister")}
-        disabled={sending || verifying}
-      >
-        <Text style={styles.linkButtonText}>New here? Register</Text>
-      </Pressable>
-    </AuthFormScreen>
+    </AuthMarketingShell>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 22, fontWeight: "700", color: colors.primary },
-  subtitle: { fontSize: 13, color: colors.textMuted, marginTop: -4 },
-  label: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: colors.textMuted,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
+  form: {
+    // Single flat layer on the shell — no nested white panel
+  },
+  cardIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: "rgba(37,99,235,0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  cardTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: "#0F172A",
+  },
+  cardHint: {
+    marginTop: 4,
+    marginBottom: 16,
+    fontSize: 13,
+    color: "#94A3B8",
   },
   phoneRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surface,
+    backgroundColor: "#fff",
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    minHeight: 52,
   },
-  phonePrefix: { color: colors.textMuted, fontSize: 14, marginRight: 8 },
+  flag: { fontSize: 18, marginRight: 6 },
+  phonePrefix: {
+    color: "#334155",
+    fontSize: 15,
+    fontWeight: "600",
+    marginRight: 8,
+  },
+  phoneDivider: {
+    width: 1,
+    height: 22,
+    backgroundColor: "#E2E8F0",
+    marginRight: 10,
+  },
   phoneInput: {
     flex: 1,
     paddingVertical: 12,
     color: colors.text,
     fontSize: 15,
+  },
+  termsRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    marginTop: 14,
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: "#CBD5E1",
+    marginTop: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#fff",
+  },
+  checkboxOn: {
+    backgroundColor: ACCENT,
+    borderColor: ACCENT,
+  },
+  termsText: {
+    flex: 1,
+    fontSize: 12,
+    color: "#64748B",
+    lineHeight: 18,
+  },
+  termsLink: {
+    color: ACCENT,
+    fontWeight: "600",
+    textDecorationLine: "underline",
+  },
+  continueBtn: {
+    marginTop: 16,
+    backgroundColor: ACCENT,
+    borderRadius: 14,
+    minHeight: 52,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  continueText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  continueArrow: {
+    position: "absolute",
+    right: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buttonDisabled: { opacity: 0.5 },
+  otpBlock: { marginTop: 18 },
+  otpLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#64748B",
+    marginBottom: 8,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
   },
   otpRow: {
     flexDirection: "row",
@@ -309,41 +448,41 @@ const styles = StyleSheet.create({
     minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#fff",
     textAlign: "center",
     color: colors.primary,
     fontSize: 18,
     fontWeight: "700",
   },
-  otpBoxActive: {
-    borderColor: colors.primary,
-  },
-  help: { fontSize: 11, color: colors.textMuted },
+  otpBoxActive: { borderColor: ACCENT },
+  help: { marginTop: 8, fontSize: 11, color: "#94A3B8" },
   helpExpired: { color: colors.danger },
-  notice: { color: "#15803D", fontSize: 12 },
-  error: { color: colors.danger, fontSize: 13 },
-  button: {
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: "center",
-    minHeight: 48,
-    justifyContent: "center",
-  },
   verifyButton: {
-    backgroundColor: "#0EA5E9",
-    borderRadius: 12,
+    marginTop: 12,
+    backgroundColor: colors.primary,
+    borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",
     minHeight: 48,
     justifyContent: "center",
   },
-  buttonDisabled: { opacity: 0.55 },
-  buttonText: { color: "#fff", fontWeight: "600" },
-  linkButton: {
-    alignItems: "center",
-    paddingVertical: 8,
+  notice: { marginTop: 10, color: "#15803D", fontSize: 12 },
+  error: { marginTop: 10, color: colors.danger, fontSize: 13 },
+  registerRow: {
+    marginTop: 16,
+    flexDirection: "row",
+    justifyContent: "center",
+    flexWrap: "wrap",
   },
-  linkButtonText: { color: colors.primary, fontWeight: "600", fontSize: 14 },
+  registerMuted: { fontSize: 13, color: "#94A3B8" },
+  registerLink: { fontSize: 13, color: ACCENT, fontWeight: "700" },
+  secureRow: {
+    marginTop: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  secureText: { fontSize: 12, color: "#16A34A", fontWeight: "600" },
 });
