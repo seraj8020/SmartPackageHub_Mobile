@@ -10,8 +10,10 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentProfile } from "@/features/authentication/services/residentAuthApi";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import type {
@@ -53,6 +55,8 @@ function formatTicketWhen(value?: string): string {
 
 export function ResidentSupportScreen() {
   const insets = useSafeAreaInsets();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<ResidentStackParamList>>();
   const [loading, setLoading] = useState(true);
   const [residentName, setResidentName] = useState("");
   const [residentId, setResidentId] = useState("");
@@ -223,6 +227,19 @@ export function ResidentSupportScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
+        <Pressable
+          style={styles.backBtn}
+          onPress={() => {
+            if (navigation.canGoBack()) navigation.goBack();
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={18} color={colors.primary} />
+          <Text style={styles.backBtnText}>Back</Text>
+        </Pressable>
+
         {societyName ? (
           <View style={styles.societyBadge}>
             <Text style={styles.societyBadgeText}>{societyName}</Text>
@@ -516,6 +533,20 @@ export function ResidentSupportScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 16, paddingTop: 12 },
+  backBtn: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    marginBottom: 10,
+    paddingVertical: 4,
+    paddingRight: 8,
+  },
+  backBtnText: {
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: "600",
+  },
   societyBadge: {
     alignSelf: "flex-start",
     backgroundColor: "#DBEAFE",
