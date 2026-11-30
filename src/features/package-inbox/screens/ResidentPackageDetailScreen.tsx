@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { ResidentStackParamList } from "@/app/navigation/types";
@@ -100,42 +100,60 @@ export function ResidentPackageDetailScreen({ route }: Props) {
     setDamageFailed(Boolean(result.isDamaged && !result.damagePhotoUrl));
   }, [pkg.id]);
 
-  useEffect(() => {
-    let active = true;
-    void getResidentSession().then(async (session) => {
-      if (!session) {
-        if (active) {
-          setDetail(pkg as ResidentPackageDetail);
-          setArrivalUrl(pkg.arrivalPhotoUrl);
-          setDamageUrl(pkg.damagePhotoUrl);
-          setArrivalHeaders(pkg.arrivalPhotoUrl ? await arrivalPhotoRequestHeaders(pkg.arrivalPhotoUrl) : undefined);
-          setDamageHeaders(pkg.damagePhotoUrl ? await damagePhotoRequestHeaders(pkg.damagePhotoUrl) : undefined);
-          setArrivalFailed(false);
-          setDamageFailed(Boolean(pkg.isDamaged && !pkg.damagePhotoUrl));
-          setLoading(false);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void getResidentSession().then(async (session) => {
+        if (!session) {
+          if (active) {
+            setDetail(pkg as ResidentPackageDetail);
+            setArrivalUrl(pkg.arrivalPhotoUrl);
+            setDamageUrl(pkg.damagePhotoUrl);
+            setArrivalHeaders(
+              pkg.arrivalPhotoUrl
+                ? await arrivalPhotoRequestHeaders(pkg.arrivalPhotoUrl)
+                : undefined,
+            );
+            setDamageHeaders(
+              pkg.damagePhotoUrl
+                ? await damagePhotoRequestHeaders(pkg.damagePhotoUrl)
+                : undefined,
+            );
+            setArrivalFailed(false);
+            setDamageFailed(Boolean(pkg.isDamaged && !pkg.damagePhotoUrl));
+            setLoading(false);
+          }
+          return;
         }
-        return;
-      }
-      try {
-        if (!active) return;
-        await reloadDetail(session.residentId);
-      } catch {
-        if (active) {
-          setDetail(pkg as ResidentPackageDetail);
-          setArrivalUrl(pkg.arrivalPhotoUrl);
-          setDamageUrl(pkg.damagePhotoUrl);
-          setArrivalHeaders(pkg.arrivalPhotoUrl ? await arrivalPhotoRequestHeaders(pkg.arrivalPhotoUrl) : undefined);
-          setDamageHeaders(pkg.damagePhotoUrl ? await damagePhotoRequestHeaders(pkg.damagePhotoUrl) : undefined);
-          setDamageFailed(Boolean(pkg.isDamaged && !pkg.damagePhotoUrl));
+        try {
+          if (!active) return;
+          await reloadDetail(session.residentId);
+        } catch {
+          if (active) {
+            setDetail(pkg as ResidentPackageDetail);
+            setArrivalUrl(pkg.arrivalPhotoUrl);
+            setDamageUrl(pkg.damagePhotoUrl);
+            setArrivalHeaders(
+              pkg.arrivalPhotoUrl
+                ? await arrivalPhotoRequestHeaders(pkg.arrivalPhotoUrl)
+                : undefined,
+            );
+            setDamageHeaders(
+              pkg.damagePhotoUrl
+                ? await damagePhotoRequestHeaders(pkg.damagePhotoUrl)
+                : undefined,
+            );
+            setDamageFailed(Boolean(pkg.isDamaged && !pkg.damagePhotoUrl));
+          }
+        } finally {
+          if (active) setLoading(false);
         }
-      } finally {
-        if (active) setLoading(false);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [pkg, reloadDetail]);
+      });
+      return () => {
+        active = false;
+      };
+    }, [pkg, reloadDetail]),
+  );
 
   const retryArrival = useCallback(async () => {
     setRetryingArrival(true);
@@ -195,10 +213,7 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           </Text>
         </View>
         <View style={styles.statusRow}>
-          <Text style={styles.status}>
-            {current.status ?? "Shelved"}
-            {current.shelfCode ? ` · ${current.shelfCode}` : ""}
-          </Text>
+          <Text style={styles.status}>{current.status ?? "Shelved"}</Text>
           {current.isDamaged ? <Text style={styles.damaged}>Damaged on arrival</Text> : null}
           {hasCollector ? <Text style={styles.collectorBadge}>Authorized collector</Text> : null}
         </View>
@@ -240,6 +255,38 @@ export function ResidentPackageDetailScreen({ route }: Props) {
               {current.authorizedCollectorNote ? (
                 <Text style={styles.note}>{current.authorizedCollectorNote}</Text>
               ) : null}
+            </View>
+          </View>
+        ) : null}
+
+        {!loading && (detail?.deliveryScheduleHistory?.length ?? 0) > 0 ? (
+          <View style={styles.scheduleHistory}>
+            <Text style={styles.sectionTitle}>Delivery schedule history</Text>
+            <View style={styles.card}>
+              {detail!.deliveryScheduleHistory!.map((item) => (
+                <View key={item.id} style={styles.historyRow}>
+                  <View style={styles.historyTop}>
+                    <Text style={styles.historyAction}>{item.action}</Text>
+                    {item.isCurrent ? <Text style={styles.historyCurrent}>Current</Text> : null}
+                  </View>
+                  <Text style={styles.historyLabel}>
+                    {item.label || "Door window"}
+                    {item.windowStart
+                      ? ` · ${new Date(item.windowStart).toLocaleString(undefined, {
+                          day: "numeric",
+                          month: "short",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}`
+                      : ""}
+                  </Text>
+                  <Text style={styles.historyMeta}>
+                    {item.cancelledAtUtc
+                      ? `Changed ${new Date(item.cancelledAtUtc).toLocaleString()}`
+                      : `Set ${new Date(item.createdAtUtc).toLocaleString()}`}
+                  </Text>
+                </View>
+              ))}
             </View>
           </View>
         ) : null}
@@ -291,7 +338,11 @@ export function ResidentPackageDetailScreen({ route }: Props) {
               style={styles.deliveryButton}
               onPress={() => navigation.navigate("DeliveryPreference", { pkg: current })}
             >
-              <Text style={styles.deliveryText}>Schedule door delivery</Text>
+              <Text style={styles.deliveryText}>
+                {current.deliverySlotStatus === "booked" || current.deliverySlotLabel
+                  ? "Change door delivery schedule"
+                  : "Schedule door delivery"}
+              </Text>
             </Pressable>
           </>
         ) : null}
@@ -370,6 +421,32 @@ const styles = StyleSheet.create({
   damageSection: { marginTop: 16 },
   collectorSummary: { marginTop: 16 },
   returnSummary: { marginTop: 16 },
+  scheduleHistory: { marginTop: 16 },
+  historyRow: {
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    gap: 3,
+  },
+  historyTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  historyAction: { fontSize: 12, fontWeight: "700", color: colors.primary },
+  historyCurrent: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#047857",
+    backgroundColor: "#ECFDF5",
+    borderRadius: 999,
+    overflow: "hidden",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  historyLabel: { fontSize: 13, fontWeight: "600", color: colors.text },
+  historyMeta: { fontSize: 11, color: colors.textMuted },
   sectionTitle: {
     marginHorizontal: 16,
     marginBottom: 1,

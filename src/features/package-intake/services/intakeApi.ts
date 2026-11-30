@@ -1,5 +1,6 @@
 import * as FileSystem from "expo-file-system/legacy";
 import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
+import { compressImageIfNeeded } from "@/shared/utils/compressImageForUpload";
 
 const OTHER_ONLY = ["Other"] as const;
 
@@ -324,8 +325,9 @@ export async function uploadParcelPhoto(
   clientPhotoId: string,
   uri: string,
 ): Promise<{ clientPhotoId: string; storageKey: string; linked: boolean }> {
-  // Same proven path as damage photos — JSON base64 (no FormData / Blob / multipart Content-Type).
-  const imageBase64 = await FileSystem.readAsStringAsync(uri, {
+  // Soft-limit 1 MB client-side so high-res phones stay under the API/GCS 1.5 MB cap.
+  const readyUri = await compressImageIfNeeded(uri);
+  const imageBase64 = await FileSystem.readAsStringAsync(readyUri, {
     encoding: FileSystem.EncodingType.Base64,
   });
   const response = await apiFetch(`${API}/intake/photos/base64`, {

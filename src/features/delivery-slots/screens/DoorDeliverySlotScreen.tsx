@@ -198,7 +198,9 @@ function DoorDeliverySlotBody({
                   const selected =
                     selectedWindow?.windowStart === window.windowStart &&
                     selectedWindow?.windowEnd === window.windowEnd;
-                  const disabled = window.isFull || Boolean(window.isDefaultWindow);
+                  const blocked = window.isFull || Boolean(window.isDefaultWindow);
+                  // Keep the package's current booking tappable/highlighted even if default/full.
+                  const disabled = blocked && !selected;
                   return (
                     <Pressable
                       key={`${window.windowStart}-${window.windowEnd}`}
@@ -207,14 +209,14 @@ function DoorDeliverySlotBody({
                       style={[
                         styles.windowRow,
                         disabled && styles.windowDisabled,
-                        !disabled && selected && styles.windowSelected,
+                        selected && styles.windowSelected,
                       ]}
                     >
                       <Text
                         style={[
                           styles.windowLabel,
                           disabled && styles.windowLabelDisabled,
-                          !disabled && selected && styles.windowLabelSelected,
+                          selected && styles.windowLabelSelected,
                         ]}
                       >
                         {window.label}
@@ -223,15 +225,15 @@ function DoorDeliverySlotBody({
                         style={[
                           styles.windowMeta,
                           disabled && styles.windowLabelDisabled,
-                          !disabled && selected && styles.windowMetaSelected,
+                          selected && styles.windowMetaSelected,
                         ]}
                       >
-                        {window.isDefaultWindow
-                          ? "Default"
-                          : window.isFull
-                            ? "Full"
-                            : selected
-                              ? "Selected"
+                        {selected
+                          ? "Selected"
+                          : window.isDefaultWindow
+                            ? "Default"
+                            : window.isFull
+                              ? "Full"
                               : `${window.remaining} left`}
                       </Text>
                     </Pressable>
@@ -280,7 +282,10 @@ function DoorDeliverySlotBody({
           ) : (
             <Text style={styles.saveBtnText}>
               {deliveryMethod === "DoorDelivery"
-                ? "Book door slot"
+                ? selectedPackage.deliverySlotStatus === "booked" ||
+                  Boolean(selectedPackage.deliverySlotLabel)
+                  ? "Update door schedule"
+                  : "Book door slot"
                 : "Confirm counter pickup"}
             </Text>
           )}

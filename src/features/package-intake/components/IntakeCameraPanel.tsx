@@ -22,6 +22,7 @@ import type { RefObject } from "react";
 type Props = {
   cameraRef: RefObject<CameraView | null>;
   cameraOn: boolean;
+  cameraRestarting?: boolean;
   cameraEpoch?: number;
   scanningEnabled: boolean;
   reading: boolean;
@@ -39,6 +40,7 @@ type Props = {
 export function IntakeCameraPanel({
   cameraRef,
   cameraOn,
+  cameraRestarting = false,
   cameraEpoch = 0,
   scanningEnabled,
   reading,
@@ -147,11 +149,17 @@ export function IntakeCameraPanel({
             {reading ? (
               <View style={styles.readingOverlay}>
                 <ActivityIndicator color="#fff" />
-                <Text style={styles.readingText}>Reading label…</Text>
-                <Text style={styles.readingHint}>Then continue to edit package details</Text>
+                <Text style={styles.readingText}>Capturing label…</Text>
+                <Text style={styles.readingHint}>Restarting camera next</Text>
               </View>
             ) : null}
           </>
+        ) : cameraRestarting ? (
+          <View style={styles.stopped}>
+            <ActivityIndicator color="#fff" />
+            <Text style={styles.loadingText}>Restarting camera…</Text>
+            <Text style={styles.readingHint}>Then snap parcel</Text>
+          </View>
         ) : (
           <View style={styles.stopped}>
             <Pressable

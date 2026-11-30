@@ -3,6 +3,7 @@ import { colors } from "@/shared/theme/colors";
 
 type Props = {
   cameraOn: boolean;
+  cameraReady?: boolean;
   parcelPhotoReady: boolean;
   damaged: boolean;
   damageNote: string;
@@ -17,6 +18,7 @@ type Props = {
 
 export function QuickIntakePanel({
   cameraOn,
+  cameraReady = true,
   parcelPhotoReady,
   damaged,
   damageNote,
@@ -27,6 +29,7 @@ export function QuickIntakePanel({
   onStaffNameChange,
   showStaffName = true,
 }: Props) {
+  const snapEnabled = cameraOn && cameraReady;
   return (
     <View style={styles.wrap}>
       <Text style={styles.sectionHint}>
@@ -34,36 +37,40 @@ export function QuickIntakePanel({
       </Text>
       <Pressable
         onPress={onSnapParcel}
-        disabled={!cameraOn}
+        disabled={!snapEnabled}
         style={[
           styles.parcelBtn,
           parcelPhotoReady && styles.parcelBtnOn,
-          !cameraOn && styles.btnDisabled,
+          !snapEnabled && styles.btnDisabled,
         ]}
       >
         <Text style={[styles.parcelText, parcelPhotoReady && styles.parcelTextOn]}>
           {!cameraOn
             ? "Open camera to snap parcel"
-            : parcelPhotoReady
-              ? "Parcel photo captured · tap to re-snap"
-              : "Snap parcel photo"}
+            : !cameraReady
+              ? "Camera starting… tap when ready"
+              : parcelPhotoReady
+                ? "Parcel photo captured · tap to re-snap"
+                : "Snap parcel photo"}
         </Text>
       </Pressable>
       <Pressable
         onPress={onMarkDamaged}
-        disabled={!cameraOn}
+        disabled={!snapEnabled}
         style={[
           styles.damageBtn,
           damaged && styles.damageBtnOn,
-          !cameraOn && styles.btnDisabled,
+          !snapEnabled && styles.btnDisabled,
         ]}
       >
         <Text style={[styles.damageText, damaged && styles.damageTextOn]}>
           {!cameraOn
             ? "Open camera to mark damaged"
-            : damaged
-              ? "Damage photo captured · tap to re-snap"
-              : "Mark damaged · snap box"}
+            : !cameraReady
+              ? "Camera starting… tap when ready"
+              : damaged
+                ? "Damage photo captured · tap to re-snap"
+                : "Mark damaged · snap box"}
         </Text>
       </Pressable>
       {damaged ? (

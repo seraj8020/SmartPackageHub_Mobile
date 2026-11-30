@@ -18,12 +18,14 @@ import { getResidentProfile } from "@/features/authentication/services/residentA
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import type {
   SupportCategoryId,
+  SupportFaqItem,
   SupportTicket,
   SupportUrgency,
 } from "@/features/resident-support/models/support.types";
 import {
   createSupportRequest,
   getResidentSupportConfig,
+  listPublishedFaqs,
   listSupportRequests,
 } from "@/features/resident-support/services/supportApi";
 import {
@@ -66,6 +68,10 @@ export function ResidentSupportScreen() {
   const [towerWing, setTowerWing] = useState<string | undefined>();
   const [flatNumber, setFlatNumber] = useState<string | undefined>();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [faqs, setFaqs] = useState<SupportFaqItem[]>([]);
+  const [faqSearch, setFaqSearch] = useState("");
+  const [faqCategory, setFaqCategory] = useState("");
+  const [openFaqId, setOpenFaqId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "open">("all");
   const [search, setSearch] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
@@ -98,6 +104,35 @@ export function ResidentSupportScreen() {
     });
   }, [search, statusFilter, tickets]);
 
+  const faqCategories = useMemo(() => {
+    const set = new Set(faqs.map((item) => item.category).filter(Boolean));
+    return Array.from(set);
+  }, [faqs]);
+
+  const visibleFaqs = useMemo(() => {
+    const q = faqSearch.trim().toLowerCase();
+    return faqs.filter((item) => {
+      if (faqCategory && item.category.toLowerCase() !== faqCategory.toLowerCase()) return false;
+      if (!q) return true;
+      return (
+        item.category.toLowerCase().includes(q) ||
+        item.question.toLowerCase().includes(q) ||
+        item.answer.toLowerCase().includes(q)
+      );
+    });
+  }, [faqCategory, faqSearch, faqs]);
+
+  const groupedFaqs = useMemo(() => {
+    const map = new Map<string, SupportFaqItem[]>();
+    for (const item of visibleFaqs) {
+      const key = item.category || "General";
+      const bucket = map.get(key) ?? [];
+      bucket.push(item);
+      map.set(key, bucket);
+    }
+    return Array.from(map.entries());
+  }, [visibleFaqs]);
+
   const statusFilterLabel = statusFilter === "open" ? "Open" : "All";
 
   const load = useCallback(async () => {
@@ -122,7 +157,7 @@ export function ResidentSupportScreen() {
       setTowerWing(profile?.towerWing || session.towerWing);
       setFlatNumber(profile?.flatNumber || session.flatNumber);
 
-      const [societies, societyDetail, supportConfig, rows] = await Promise.all([
+      const [societies, societyDetail, supportConfig, rows, faqRows] = await Promise.all([
         getSocieties().catch(() => []),
         getSocietyById(resolvedSocietyId).catch(() => null),
         getResidentSupportConfig().catch(() => ({
@@ -130,6 +165,7 @@ export function ResidentSupportScreen() {
           supportPhone: undefined as string | undefined,
         })),
         listSupportRequests(resolvedResidentId).catch(() => [] as SupportTicket[]),
+        listPublishedFaqs().catch(() => [] as SupportFaqItem[]),
       ]);
       void supportConfig;
 
@@ -144,6 +180,7 @@ export function ResidentSupportScreen() {
           "",
       );
       setTickets(rows);
+      setFaqs(faqRows);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load support.");
     } finally {
@@ -248,8 +285,72 @@ export function ResidentSupportScreen() {
 
         <Text style={styles.title}>Support</Text>
         <Text style={styles.subtitle}>
-          Raise a request with the SPH team and track the conversation.
+          Check FAQs first, then raise a request if you still need help.
         </Text>
+
+        <View style={styles.faqCard}>
+          <Text style={styles.faqHeading}>Frequently asked questions</Text>
+          <TextInput
+            style={styles.faqSearch}
+            value={faqSearch}
+            onChangeText={setFaqSearch}
+            placeholder="Search FAQs"
+            placeholderTextColor="#9CA3AF"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.faqChips}>
+            <Pressable
+              style={[styles.faqChip, !faqCategory && styles.faqChipActive]}
+              onPress={() => setFaqCategory("")}
+            >
+              <Text style={[styles.faqChipText, !faqCategory && styles.faqChipTextActive]}>All</Text>
+            </Pressable>
+            {faqCategories.map((item) => {
+              const active = faqCategory === item;
+              return (
+                <Pressable
+                  key={item}
+                  style={[styles.faqChip, active && styles.faqChipActive]}
+                  onPress={() => setFaqCategory(item)}
+                >
+                  <Text style={[styles.faqChipText, active && styles.faqChipTextActive]}>
+                    {item}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          {groupedFaqs.length === 0 ? (
+            <Text style={styles.faqEmpty}>No FAQs match your search.</Text>
+          ) : (
+            groupedFaqs.map(([group, rows]) => (
+              <View key={group} style={styles.faqGroup}>
+                <Text style={styles.faqGroupTitle}>{group}</Text>
+                {rows.map((item) => {
+                  const open = openFaqId === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      style={styles.faqItem}
+                      onPress={() => setOpenFaqId(open ? null : item.id)}
+                    >
+                      <View style={styles.faqItemTop}>
+                        <Text style={styles.faqQuestion}>{item.question}</Text>
+                        <Ionicons
+                          name={open ? "chevron-up" : "chevron-down"}
+                          size={16}
+                          color={colors.textMuted}
+                        />
+                      </View>
+                      {open ? <Text style={styles.faqAnswer}>{item.answer}</Text> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))
+          )}
+        </View>
 
         <Pressable style={styles.newButton} onPress={openComposer} accessibilityRole="button">
           <Ionicons name="add" size={18} color="#fff" />
@@ -558,6 +659,58 @@ const styles = StyleSheet.create({
   societyBadgeText: { color: "#1D4ED8", fontSize: 12, fontWeight: "700" },
   title: { color: colors.text, fontSize: 28, fontWeight: "800" },
   subtitle: { marginTop: 6, marginBottom: 16, color: colors.textMuted, fontSize: 14, lineHeight: 20 },
+  faqCard: {
+    marginBottom: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    padding: 12,
+    gap: 10,
+  },
+  faqHeading: { color: colors.primary, fontSize: 12, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.8 },
+  faqSearch: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: colors.text,
+    fontSize: 13,
+    backgroundColor: "#F8FAFC",
+  },
+  faqChips: { flexGrow: 0 },
+  faqChip: {
+    marginRight: 8,
+    borderRadius: 999,
+    backgroundColor: "#F3F4F6",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  faqChipActive: { backgroundColor: colors.primary },
+  faqChipText: { color: "#4B5563", fontSize: 11, fontWeight: "700" },
+  faqChipTextActive: { color: "#fff" },
+  faqEmpty: { color: colors.textMuted, fontSize: 13, paddingVertical: 8 },
+  faqGroup: { gap: 8 },
+  faqGroupTitle: {
+    marginTop: 4,
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: "800",
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
+  },
+  faqItem: {
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  faqItemTop: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
+  faqQuestion: { flex: 1, color: colors.text, fontSize: 14, fontWeight: "700" },
+  faqAnswer: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
   newButton: {
     minHeight: 48,
     borderRadius: 12,

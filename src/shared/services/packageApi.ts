@@ -56,6 +56,8 @@ export interface HubPackage {
   pkgNumber?: string;
   deliverySlotStatus?: string;
   deliverySlotLabel?: string;
+  deliverySlotWindowStart?: string;
+  deliverySlotWindowEnd?: string;
   preferredDeliveryMethod?: "DoorDelivery" | "CounterPickup" | string;
   isDamaged?: boolean;
   damageNote?: string;
@@ -72,11 +74,25 @@ export interface HubPackage {
   authorizedCollectorExpiresAtUtc?: string;
 }
 
+export interface DeliveryScheduleHistoryItem {
+  id: string;
+  action: string;
+  status: string;
+  label: string;
+  windowStart: string;
+  windowEnd: string;
+  createdAtUtc: string;
+  cancelledAtUtc?: string;
+  notes?: string;
+  isCurrent: boolean;
+}
+
 export interface ResidentPackageDetail extends HubPackage {
   isDamaged: boolean;
   damageNote?: string;
   damagePhotoUrl?: string;
   arrivalPhotoUrl?: string;
+  deliveryScheduleHistory?: DeliveryScheduleHistoryItem[];
 }
 
 export interface HistoryItem {
@@ -264,6 +280,10 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
     pkgNumber,
     deliverySlotStatus: textOf(row, "deliverySlotStatus", "DeliverySlotStatus") || undefined,
     deliverySlotLabel: textOf(row, "deliverySlotLabel", "DeliverySlotLabel") || undefined,
+    deliverySlotWindowStart:
+      textOf(row, "deliverySlotWindowStart", "DeliverySlotWindowStart") || undefined,
+    deliverySlotWindowEnd:
+      textOf(row, "deliverySlotWindowEnd", "DeliverySlotWindowEnd") || undefined,
     preferredDeliveryMethod:
       textOf(row, "preferredDeliveryMethod", "PreferredDeliveryMethod") || undefined,
     hasArrivalPhoto:
@@ -375,6 +395,13 @@ export async function getResidentPackageDetail(
   const collector = objectOf(row, "authorizedCollector", "AuthorizedCollector");
   const yourReturn = objectOf(row, "yourReturnRequest", "YourReturnRequest");
   const mapped = toHubPackage(packageRow);
+  const historyRaw =
+    (row.deliveryScheduleHistory as unknown) ??
+    (row.DeliveryScheduleHistory as unknown) ??
+    (packageRow.deliveryScheduleHistory as unknown) ??
+    (packageRow.DeliveryScheduleHistory as unknown) ??
+    [];
+  const historyRows = Array.isArray(historyRaw) ? historyRaw : [];
   return {
     ...mapped,
     ...damage,
@@ -399,6 +426,24 @@ export async function getResidentPackageDetail(
       (yourReturn ? textOf(yourReturn, "status", "Status") : "") ||
       mapped.status ||
       undefined,
+    deliveryScheduleHistory: historyRows.map((item) => {
+      const entry = item as Record<string, unknown>;
+      return {
+        id: textOf(entry, "id", "Id"),
+        action: textOf(entry, "action", "Action"),
+        status: textOf(entry, "status", "Status"),
+        label: textOf(entry, "label", "Label"),
+        windowStart: textOf(entry, "windowStart", "WindowStart"),
+        windowEnd: textOf(entry, "windowEnd", "WindowEnd"),
+        createdAtUtc: textOf(entry, "createdAtUtc", "CreatedAtUtc"),
+        cancelledAtUtc: textOf(entry, "cancelledAtUtc", "CancelledAtUtc") || undefined,
+        notes: textOf(entry, "notes", "Notes") || undefined,
+        isCurrent:
+          entry.isCurrent === true ||
+          entry.IsCurrent === true ||
+          textOf(entry, "isCurrent", "IsCurrent").toLowerCase() === "true",
+      };
+    }),
     authorizedCollectorId: collector
       ? textOf(collector, "id", "Id") || undefined
       : undefined,

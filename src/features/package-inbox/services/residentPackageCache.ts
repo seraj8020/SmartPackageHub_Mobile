@@ -27,3 +27,19 @@ export function clearResidentPackagesCache(residentId?: string): void {
   if (residentId) cache.delete(residentId);
   else cache.clear();
 }
+
+/** Patch one package in the cache so inbox reflects booking changes immediately. */
+export function upsertCachedResidentPackage(
+  residentId: string,
+  patch: Partial<HubPackage> & { id: string },
+): void {
+  const packages = getCachedResidentPackages(residentId);
+  if (!packages) {
+    clearResidentPackagesCache(residentId);
+    return;
+  }
+  setCachedResidentPackages(
+    residentId,
+    packages.map((pkg) => (pkg.id === patch.id ? { ...pkg, ...patch } : pkg)),
+  );
+}

@@ -1,5 +1,8 @@
 import { API, authHeaders } from "@/shared/services/apiClient";
-import type { SupportTicket } from "@/features/resident-support/models/support.types";
+import type {
+  SupportFaqItem,
+  SupportTicket,
+} from "@/features/resident-support/models/support.types";
 
 export type ResidentSupportConfig = {
   supportEmail: string;
@@ -45,6 +48,33 @@ function mapTicket(row: Record<string, unknown>): SupportTicket {
     supportEmail: textOf(row, "supportEmail", "SupportEmail") || undefined,
     requestedAtUtc: textOf(row, "requestedAtUtc", "RequestedAtUtc"),
   };
+}
+
+function mapFaq(row: Record<string, unknown>): SupportFaqItem {
+  return {
+    id: textOf(row, "id", "Id"),
+    category: textOf(row, "category", "Category") || "General",
+    question: textOf(row, "question", "Question"),
+    answer: textOf(row, "answer", "Answer"),
+    sortOrder: Number(textOf(row, "sortOrder", "SortOrder") || 0) || 0,
+  };
+}
+
+export async function listPublishedFaqs(options?: {
+  category?: string;
+  q?: string;
+}): Promise<SupportFaqItem[]> {
+  const query = new URLSearchParams();
+  if (options?.category?.trim()) query.set("category", options.category.trim());
+  if (options?.q?.trim()) query.set("q", options.q.trim());
+  const suffix = query.toString() ? `?${query}` : "";
+  const response = await fetch(`${API}/support/faqs${suffix}`, {
+    headers: await authHeaders(),
+  });
+  if (!response.ok) await readError(response, `Unable to load FAQs (${response.status})`);
+  const payload = (await response.json()) as unknown;
+  const rows = Array.isArray(payload) ? payload : [];
+  return rows.map((row) => mapFaq((row ?? {}) as Record<string, unknown>));
 }
 
 export async function getResidentSupportConfig(): Promise<ResidentSupportConfig> {

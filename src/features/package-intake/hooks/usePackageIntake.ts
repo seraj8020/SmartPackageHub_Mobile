@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 import NetInfo from "@react-native-community/netinfo";
+import * as FileSystem from "expo-file-system/legacy";
 import {
   confirmIntake,
   linkParcelPhoto,
@@ -17,6 +18,7 @@ import {
   STAFF_NAME_STORAGE_KEY,
 } from "@/features/package-intake/constants";
 import { createClientId } from "@/shared/utils/createClientId";
+import { compressImageIfNeeded } from "@/shared/utils/compressImageForUpload";
 import { useLabelScanner } from "@/features/package-intake/hooks/useLabelScanner";
 import { useResidentMatching } from "@/features/package-intake/hooks/useResidentMatching";
 import { enqueueIntake } from "@/features/package-intake/services/intakeQueueDb";
@@ -132,13 +134,14 @@ export function usePackageIntake(options: {
       await scanner.recoverAfterStill();
       throw new Error("Camera is not ready. Open camera, wait for the preview, then snap again.");
     }
+    let capturedUri: string | null = null;
     try {
-      // skipProcessing:false so quality compression applies (otherwise full-res phone JPEGs exceed API limits).
+      // skipProcessing:true avoids Android HAL lock; compressImageIfNeeded enforces 1 MB.
       const photo = await withTimeout(
         camera.takePictureAsync({
-          quality: 0.35,
-          base64: options?.withBase64 === true,
-          skipProcessing: false,
+          quality: 0.45,
+          base64: false,
+          skipProcessing: true,
           shutterSound: false,
         }),
         12000,
@@ -147,11 +150,20 @@ export function usePackageIntake(options: {
       if (!photo?.uri) {
         throw new Error("Could not capture parcel photo.");
       }
-      return photo;
+      capturedUri = photo.uri;
     } finally {
-      // Still capture freezes live preview on many Android devices — remount recovers it.
+      // Full camera off→on so the next snap/OCR is not stuck on a dead session.
       await scanner.recoverAfterStill();
     }
+
+    const uri = await compressImageIfNeeded(capturedUri);
+    if (!options?.withBase64) {
+      return { uri, width: 0, height: 0, base64: undefined };
+    }
+    const base64 = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return { uri, width: 0, height: 0, base64 };
   }
 
   /** Traizr-style arrival photo — always stored for the resident package record. */
