@@ -4,7 +4,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,20 +20,23 @@ import {
   getResidentSession,
   setResidentSession,
 } from "@/features/authentication/services/sessionStorage";
+import {
+  loadResidentNotificationPrefs,
+  saveResidentNotificationPrefs,
+  type ResidentNotificationPrefs,
+} from "@/features/package-inbox/services/residentNotificationPrefs";
 import { getSocieties } from "@/shared/services/packageApi";
 import { colors } from "@/shared/theme/colors";
-import { societyLocationLabel } from "@/shared/utils/greeting";
 
 type Nav = NativeStackNavigationProp<ResidentStackParamList, "Profile">;
 
-const FEATURES = [
-  { label: "OTP Pickup", guest: false, basic: true, premium: true },
-  { label: "Delivery History", guest: false, basic: true, premium: true },
-  { label: "Flat Delivery", guest: false, basic: false, premium: true },
-  { label: "Vacation Hold", guest: false, basic: true, premium: true },
-  { label: "Push Notifications", guest: false, basic: true, premium: true },
-  { label: "Priority Support", guest: false, basic: false, premium: true },
-] as const;
+/** Format: Society · Tower-Flat */
+function societyLocationLabel(societyName?: string, towerWing?: string, flatNumber?: string) {
+  const society = societyName?.trim() || "Your society";
+  const tower = towerWing?.trim() || "—";
+  const flat = flatNumber?.trim() || "—";
+  return `${society} · ${tower}-${flat}`;
+}
 
 function initialsFrom(fullName?: string) {
   const parts = fullName?.trim().split(/\s+/).filter(Boolean) ?? [];
@@ -40,12 +45,52 @@ function initialsFrom(fullName?: string) {
   return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
+function formatPhone(phone?: string) {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length === 10) return `+91 ${digits}`;
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return `+91 ${digits.slice(2)}`;
+  }
+  return phone?.trim() || "—";
+}
+
+function LinkRow({
+  icon,
+  title,
+  body,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  body: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      style={styles.linkRow}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+    >
+      <View style={styles.linkIcon}>
+        <Ionicons name={icon} size={18} color={colors.primary} />
+      </View>
+      <View style={styles.linkText}>
+        <Text style={styles.linkTitle}>{title}</Text>
+        <Text style={styles.linkBody}>{body}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={16} color="#D1D5DB" />
+    </Pressable>
+  );
+}
+
 export function ResidentProfileScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const [session, setSession] = useState<ResidentSessionState | null>(null);
   const [societyName, setSocietyName] = useState("");
-  const [isGuest, setIsGuest] = useState(false);
+  const [phoneNumber, setPhoneNumber] = useState<string | undefined>();
+  const [prefs, setPrefs] = useState<ResidentNotificationPrefs | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -55,31 +100,44 @@ export function ResidentProfileScreen() {
       if (!stored) {
         setSession(null);
         setSocietyName("");
+        setPhoneNumber(undefined);
+        setPrefs(null);
         return;
       }
 
       let nextSession = stored;
+      let phone = stored.phoneNumber;
+      let nextSocietyName = "";
       try {
         const profile = await getResidentProfile(stored.residentId);
         const fullName = profile.fullName?.trim() || stored.fullName;
         const towerWing = profile.towerWing?.trim() || undefined;
         const flatNumber = profile.flatNumber?.trim() || undefined;
+        phone = profile.phoneNumber?.trim() || stored.phoneNumber;
+        nextSocietyName = profile.societyName?.trim() || "";
         if (
           fullName !== stored.fullName ||
           towerWing !== stored.towerWing ||
-          flatNumber !== stored.flatNumber
+          flatNumber !== stored.flatNumber ||
+          phone !== stored.phoneNumber
         ) {
-          nextSession = { ...stored, fullName, towerWing, flatNumber };
+          nextSession = { ...stored, fullName, towerWing, flatNumber, phoneNumber: phone };
           await setResidentSession(nextSession);
         }
       } catch {
         // Keep session values if profile cannot be loaded.
       }
 
+      if (!nextSocietyName) {
+        const societies = await getSocieties().catch(() => []);
+        nextSocietyName =
+          societies.find((item) => item.id === nextSession.societyId)?.name ?? "";
+      }
+
       setSession(nextSession);
-      const societies = await getSocieties().catch(() => []);
-      const match = societies.find((item) => item.id === nextSession.societyId);
-      setSocietyName(match?.name ?? "");
+      setPhoneNumber(phone);
+      setSocietyName(nextSocietyName);
+      setPrefs(await loadResidentNotificationPrefs(nextSession.residentId));
     } finally {
       setLoading(false);
     }
@@ -91,10 +149,19 @@ export function ResidentProfileScreen() {
     }, [load]),
   );
 
-  const displayName = isGuest ? "Guest User" : session?.fullName?.trim() || "Resident";
-  const displayLocation = isGuest
-    ? "Limited access"
-    : societyLocationLabel(societyName, session?.towerWing, session?.flatNumber);
+  async function updatePrefs(patch: Partial<ResidentNotificationPrefs>) {
+    if (!session || !prefs) return;
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    await saveResidentNotificationPrefs(session.residentId, next).catch(() => undefined);
+  }
+
+  const displayName = session?.fullName?.trim() || "Resident";
+  const displayLocation = societyLocationLabel(
+    societyName,
+    session?.towerWing,
+    session?.flatNumber,
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -105,6 +172,7 @@ export function ResidentProfileScreen() {
           paddingRight: Math.max(insets.right, 0),
         }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={styles.hero}>
           {loading ? (
@@ -112,15 +180,13 @@ export function ResidentProfileScreen() {
           ) : (
             <View style={styles.heroRow}>
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {isGuest ? "G" : initialsFrom(session?.fullName)}
-                </Text>
+                <Text style={styles.avatarText}>{initialsFrom(session?.fullName)}</Text>
               </View>
               <View style={styles.heroText}>
                 <Text style={styles.name} numberOfLines={1}>
                   {displayName}
                 </Text>
-                <Text style={styles.location} numberOfLines={1}>
+                <Text style={styles.location} numberOfLines={2}>
                   {displayLocation}
                 </Text>
               </View>
@@ -128,83 +194,142 @@ export function ResidentProfileScreen() {
           )}
         </View>
 
-        <View style={styles.membershipWrap}>
-          <View style={[styles.membershipCard, isGuest ? styles.membershipGuest : styles.membershipPremium]}>
-            <View style={styles.membershipText}>
-              <Text style={styles.membershipEyebrow}>
-                {isGuest ? "Guest Mode" : "Premium Member"}
-              </Text>
-              <Text style={styles.membershipTitle}>
-                {isGuest ? "Sign up for full access" : "SPH Premium"}
-              </Text>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>My unit</Text>
+          <View style={styles.card}>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Phone</Text>
+              <Text style={styles.detailValue}>{formatPhone(phoneNumber)}</Text>
             </View>
-            <Ionicons
-              name="star"
-              size={20}
-              color="#FDE047"
-              style={{ opacity: isGuest ? 0.45 : 1 }}
+            <View style={styles.detailDivider} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Society</Text>
+              <Text style={styles.detailValue}>{societyName.trim() || "—"}</Text>
+            </View>
+            <View style={styles.detailDivider} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Tower / Wing</Text>
+              <Text style={styles.detailValue}>{session?.towerWing?.trim() || "—"}</Text>
+            </View>
+            <View style={styles.detailDivider} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Flat</Text>
+              <Text style={styles.detailValue}>{session?.flatNumber?.trim() || "—"}</Text>
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Notifications</Text>
+          <View style={styles.card}>
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleText}>
+                <Text style={styles.toggleTitle}>Push</Text>
+                <Text style={styles.toggleBody}>Package alerts on this device</Text>
+              </View>
+              <Switch
+                value={prefs?.pushEnabled ?? true}
+                onValueChange={(value) => void updatePrefs({ pushEnabled: value })}
+                trackColor={{ false: "#D1D5DB", true: "#93C5FD" }}
+                thumbColor={prefs?.pushEnabled ? colors.primary : "#F3F4F6"}
+                disabled={!prefs}
+              />
+            </View>
+            <View style={styles.detailDivider} />
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleText}>
+                <Text style={styles.toggleTitle}>SMS</Text>
+                <Text style={styles.toggleBody}>Text alerts to your registered phone</Text>
+              </View>
+              <Switch
+                value={prefs?.smsEnabled ?? true}
+                onValueChange={(value) => void updatePrefs({ smsEnabled: value })}
+                trackColor={{ false: "#D1D5DB", true: "#93C5FD" }}
+                thumbColor={prefs?.smsEnabled ? colors.primary : "#F3F4F6"}
+                disabled={!prefs}
+              />
+            </View>
+            <View style={styles.detailDivider} />
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleText}>
+                <Text style={styles.toggleTitle}>Quiet hours</Text>
+                <Text style={styles.toggleBody}>Hold non-urgent alerts overnight</Text>
+              </View>
+              <Switch
+                value={prefs?.quietHoursEnabled ?? false}
+                onValueChange={(value) => void updatePrefs({ quietHoursEnabled: value })}
+                trackColor={{ false: "#D1D5DB", true: "#93C5FD" }}
+                thumbColor={prefs?.quietHoursEnabled ? colors.primary : "#F3F4F6"}
+                disabled={!prefs}
+              />
+            </View>
+            {prefs?.quietHoursEnabled ? (
+              <>
+                <View style={styles.detailDivider} />
+                <View style={styles.quietRow}>
+                  <View style={styles.quietField}>
+                    <Text style={styles.detailLabel}>From</Text>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={prefs.quietStart}
+                      onChangeText={(value) => setPrefs({ ...prefs, quietStart: value })}
+                      onEndEditing={() => void updatePrefs({ quietStart: prefs.quietStart })}
+                      placeholder="22:00"
+                      placeholderTextColor="#9CA3AF"
+                      maxLength={5}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                  </View>
+                  <View style={styles.quietField}>
+                    <Text style={styles.detailLabel}>Until</Text>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={prefs.quietEnd}
+                      onChangeText={(value) => setPrefs({ ...prefs, quietEnd: value })}
+                      onEndEditing={() => void updatePrefs({ quietEnd: prefs.quietEnd })}
+                      placeholder="07:00"
+                      placeholderTextColor="#9CA3AF"
+                      maxLength={5}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : null}
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Delivery</Text>
+          <View style={styles.card}>
+            <LinkRow
+              icon="airplane-outline"
+              title="Vacation hold"
+              body="Pause door delivery while you’re away"
+              onPress={() => navigation.navigate("Vacation")}
+            />
+            <View style={styles.detailDivider} />
+            <LinkRow
+              icon="time-outline"
+              title="Door preference"
+              body="Set a door window from a package in Inbox"
+              onPress={() => navigation.navigate("Home")}
             />
           </View>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Feature Access</Text>
-          <View style={styles.table}>
-            <View style={[styles.tableRow, styles.tableHeader]}>
-              <Text style={[styles.featureLabel, styles.headerLabel]} />
-              {(["Guest", "Basic", "Premium"] as const).map((tier) => (
-                <Text key={tier} style={styles.tierHeader}>
-                  {tier}
-                </Text>
-              ))}
-            </View>
-            {FEATURES.map((feature) => (
-              <View key={feature.label} style={styles.tableRow}>
-                <Text style={styles.featureLabel}>{feature.label}</Text>
-                {[feature.guest, feature.basic, feature.premium].map((ok, index) => (
-                  <View key={`${feature.label}-${index}`} style={styles.cell}>
-                    {ok ? (
-                      <Ionicons name="checkmark-circle" size={14} color="#10B981" />
-                    ) : (
-                      <Text style={styles.cross}>✕</Text>
-                    )}
-                  </View>
-                ))}
-              </View>
-            ))}
-          </View>
-        </View>
-
-        <View style={styles.section}>
           <Text style={styles.sectionTitle}>Help</Text>
-          <Pressable
-            style={styles.supportButton}
-            onPress={() => navigation.navigate("Support")}
-            accessibilityRole="button"
-            accessibilityLabel="Open support"
-          >
-            <View style={styles.supportIcon}>
-              <Ionicons name="help-buoy-outline" size={18} color={colors.primary} />
-            </View>
-            <View style={styles.supportText}>
-              <Text style={styles.supportTitle}>Ask hub support</Text>
-              <Text style={styles.supportBody}>
-                In-app help with your society and flat context attached
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color="#D1D5DB" />
-          </Pressable>
-        </View>
-
-        <View style={styles.section}>
-          <Pressable
-            style={styles.switchButton}
-            onPress={() => setIsGuest((current) => !current)}
-          >
-            <Text style={styles.switchButtonText}>
-              {isGuest ? "→ Switch to Registered View" : "→ Switch to Guest View"}
-            </Text>
-          </Pressable>
+          <View style={styles.card}>
+            <LinkRow
+              icon="help-buoy-outline"
+              title="Support & FAQs"
+              body="Self-serve answers and hub help with your flat context"
+              onPress={() => navigation.navigate("Support")}
+            />
+          </View>
         </View>
       </ScrollView>
     </View>
@@ -217,7 +342,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 20,
     paddingTop: 20,
-    paddingBottom: 40,
+    paddingBottom: 28,
     minHeight: 96,
     justifyContent: "center",
   },
@@ -233,26 +358,7 @@ const styles = StyleSheet.create({
   avatarText: { color: "#fff", fontWeight: "700", fontSize: 14 },
   heroText: { flex: 1, minWidth: 0 },
   name: { color: "#fff", fontWeight: "700", fontSize: 16 },
-  location: { marginTop: 2, color: "rgba(255,255,255,0.5)", fontSize: 12 },
-  membershipWrap: { paddingHorizontal: 16, marginTop: -20 },
-  membershipCard: {
-    borderRadius: 16,
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  membershipGuest: { backgroundColor: "#6B7280" },
-  membershipPremium: { backgroundColor: "#0EA5E9" },
-  membershipText: { flex: 1, minWidth: 0, paddingRight: 8 },
-  membershipEyebrow: {
-    color: "rgba(255,255,255,0.6)",
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
-  membershipTitle: { marginTop: 2, color: "#fff", fontSize: 16, fontWeight: "700" },
+  location: { marginTop: 2, color: "rgba(255,255,255,0.55)", fontSize: 12, lineHeight: 17 },
   section: { marginTop: 16, paddingHorizontal: 16 },
   sectionTitle: {
     marginBottom: 8,
@@ -262,47 +368,71 @@ const styles = StyleSheet.create({
     letterSpacing: 1.5,
     textTransform: "uppercase",
   },
-  table: {
+  card: {
     overflow: "hidden",
     borderRadius: 16,
     borderWidth: 1,
     borderColor: "rgba(0,0,0,0.05)",
     backgroundColor: colors.surface,
   },
-  tableRow: {
+  detailRow: {
     flexDirection: "row",
     alignItems: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#F3F4F6",
+    justifyContent: "space-between",
+    gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 13,
   },
-  tableHeader: { paddingVertical: 8 },
-  featureLabel: { flex: 1.2, color: "#374151", fontSize: 12 },
-  headerLabel: { color: "transparent" },
-  tierHeader: {
+  detailLabel: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },
+  detailValue: {
     flex: 1,
-    textAlign: "center",
-    color: "#6B7280",
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
+    textAlign: "right",
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "600",
   },
-  cell: { flex: 1, alignItems: "center" },
-  cross: { color: "#D1D5DB", fontSize: 12, fontWeight: "700" },
-  supportButton: {
+  detailDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: "#F3F4F6",
+    marginHorizontal: 16,
+  },
+  toggleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  toggleText: { flex: 1, minWidth: 0 },
+  toggleTitle: { color: colors.text, fontSize: 14, fontWeight: "700" },
+  toggleBody: { marginTop: 2, color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+  quietRow: {
+    flexDirection: "row",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  quietField: { flex: 1 },
+  timeInput: {
+    marginTop: 6,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 14,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: "600",
+    backgroundColor: "#FAFAFA",
+  },
+  linkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
     paddingHorizontal: 14,
     paddingVertical: 14,
-    backgroundColor: colors.surface,
   },
-  supportIcon: {
+  linkIcon: {
     width: 36,
     height: 36,
     borderRadius: 18,
@@ -310,16 +440,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.primaryMuted,
   },
-  supportText: { flex: 1, minWidth: 0 },
-  supportTitle: { color: colors.text, fontSize: 14, fontWeight: "700" },
-  supportBody: { marginTop: 2, color: colors.textMuted, fontSize: 12, lineHeight: 17 },
-  switchButton: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: "center",
-    backgroundColor: colors.surface,
-  },
-  switchButtonText: { color: "#6B7280", fontSize: 12, fontWeight: "700" },
+  linkText: { flex: 1, minWidth: 0 },
+  linkTitle: { color: colors.text, fontSize: 14, fontWeight: "700" },
+  linkBody: { marginTop: 2, color: colors.textMuted, fontSize: 12, lineHeight: 17 },
 });
