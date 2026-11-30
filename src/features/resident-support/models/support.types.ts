@@ -28,7 +28,13 @@ export type SupportTicket = {
 /** @deprecated kept for older helpers */
 export type SupportTopicId = SupportCategoryId;
 export type SupportTopic = SupportCategory & { hint?: string };
-export type SupportFaqItem = { id: string; question: string; answer: string };
+export type SupportFaqItem = {
+  id: string;
+  category: string;
+  question: string;
+  answer: string;
+  sortOrder?: number;
+};
 export type SupportContext = {
   residentName: string;
   residentId: string;
