@@ -147,8 +147,8 @@ export function IntakeCameraPanel({
             {reading ? (
               <View style={styles.readingOverlay}>
                 <ActivityIndicator color="#fff" />
-                <Text style={styles.readingText}>Reading label…</Text>
-                <Text style={styles.readingHint}>Then continue to edit package details</Text>
+                <Text style={styles.readingText}>Capturing label…</Text>
+                <Text style={styles.readingHint}>Preview returns right away</Text>
               </View>
             ) : null}
           </>

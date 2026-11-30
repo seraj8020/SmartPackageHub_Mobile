@@ -88,9 +88,11 @@ export function StaffScanCameraScreen() {
           <Pressable
             style={styles.secondaryBtn}
             onPress={intake.rereadLabel}
-            disabled={intake.reading || !intake.cameraOn}
+            disabled={intake.reading || intake.ocrRunning || !intake.cameraOn}
           >
-            <Text style={styles.secondaryText}>Re-read label (OCR)</Text>
+            <Text style={styles.secondaryText}>
+              {intake.ocrRunning ? "Reading label text…" : "Re-read label (OCR)"}
+            </Text>
           </Pressable>
           <Pressable style={styles.secondaryBtn} onPress={intake.resumeScanning}>
             <Text style={styles.secondaryText}>Scan barcode again</Text>

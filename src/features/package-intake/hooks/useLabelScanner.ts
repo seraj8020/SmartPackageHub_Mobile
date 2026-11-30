@@ -96,7 +96,10 @@ export function useLabelScanner(options?: {
   const [scanningEnabled, setScanningEnabled] = useState(false);
   /** Next barcode scan should overwrite AWB (after Clear AWB / Scan barcode again). */
   const forceAwbFromScan = useRef(false);
+  /** True only while the shutter still is in progress (blocks preview overlay). */
   const [reading, setReading] = useState(false);
+  /** True while ML Kit is parsing the saved label file (camera stays live). */
+  const [ocrRunning, setOcrRunning] = useState(false);
   const [status, setStatus] = useState("Open the camera to scan a shipping label");
   const [confidence, setConfidence] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -246,6 +249,7 @@ export function useLabelScanner(options?: {
     ocrSession.current += 1;
     ocrBusy.current = false;
     setReading(false);
+    setOcrRunning(false);
     if (message) setError(message);
   }
 
@@ -274,17 +278,20 @@ export function useLabelScanner(options?: {
 
     const session = ocrSession.current;
     ocrBusy.current = true;
+    // Overlay only during the brief still shutter — not during ML Kit.
     setReading(true);
     setStatus(reason);
     setError(null);
+    let labelUri: string | null = null;
     try {
+      // Fast still for OCR only. skipProcessing avoids long native encode stalls.
       const photo = await withTimeout(
         camera.takePictureAsync({
-          quality: 0.85,
+          quality: 0.7,
           skipProcessing: true,
           shutterSound: false,
         }),
-        12000,
+        8000,
         "Label capture timed out. Tap Scan barcode again, then Re-read label.",
       );
       if (session !== ocrSession.current) return;
@@ -293,20 +300,39 @@ export function useLabelScanner(options?: {
         setScanningEnabled(true);
         return;
       }
-      // OCR needs a sharp frame (high quality). Do NOT treat it as the arrival/parcel
-      // photo — that full-res still often exceeds the 1.5 MB upload limit. Staff taps
-      // Snap parcel (or confirm captures a compressed still) for the resident photo.
-      setStatus("Running on-device OCR (first run may download the model)…");
+      labelUri = photo.uri;
+    } catch (err) {
+      if (session !== ocrSession.current) return;
+      setError(err instanceof Error ? err.message : "OCR failed");
+      setStatus("OCR failed · tap Scan barcode again or Re-read label");
+      return;
+    } finally {
+      // Remount live preview immediately — do not wait for OCR.
+      setReading(false);
+      void recoverAfterStill();
+    }
+
+    if (!labelUri || session !== ocrSession.current) {
+      if (session === ocrSession.current) {
+        ocrBusy.current = false;
+        setOcrRunning(false);
+      }
+      return;
+    }
+
+    // OCR runs on the saved file while camera is already live for Snap parcel.
+    setOcrRunning(true);
+    setStatus("Reading label text… (camera ready — snap parcel anytime)");
+    try {
       // Emulator + Play Services often need >60s on first ML Kit Text Recognition use.
       const ocr = await withTimeout(
-        recognizeLabelFromUri(photo.uri),
+        recognizeLabelFromUri(labelUri),
         180000,
         "OCR timed out. Keep the label in frame and tap Re-read label.",
       );
       if (session !== ocrSession.current) return;
       setElapsedMs(ocr.elapsedMs);
       if (!ocr.available) {
-        // Do not permanently disable — a fresh native install may fix linking.
         setStatus("Barcode locked · fill fields or rebuild app for OCR");
         setConfidence(null);
         setError(
@@ -319,7 +345,6 @@ export function useLabelScanner(options?: {
       const { parsed } = ocr;
       if (!edited.current.courier && parsed.courier) setCourier(parsed.courier);
       if (!edited.current.awb && parsed.awb) {
-        // Prefer OCR numeric / courier AWB over QR payload junk (e.g. ST1…_001_V).
         setAwb((prev) => {
           if (!prev.trim()) return parsed.awb!;
           if (/_/.test(prev) || /_V$/i.test(prev)) return parsed.awb!;
@@ -371,11 +396,9 @@ export function useLabelScanner(options?: {
       setError(err instanceof Error ? err.message : "OCR failed");
       setStatus("OCR failed · tap Scan barcode again or Re-read label");
     } finally {
-      // Still capture freezes live preview — remount and wait before Snap parcel.
-      await recoverAfterStill();
       if (session === ocrSession.current) {
-        setReading(false);
         ocrBusy.current = false;
+        setOcrRunning(false);
       }
     }
   }
@@ -505,6 +528,7 @@ export function useLabelScanner(options?: {
     cameraEpoch,
     scanningEnabled: canScan,
     reading,
+    ocrRunning,
     status,
     confidence,
     error,
