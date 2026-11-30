@@ -136,12 +136,12 @@ export function usePackageIntake(options: {
     }
     let capturedUri: string | null = null;
     try {
-      // Keep capture light/reliable after OCR; size soft-limit runs after remount.
+      // skipProcessing:true avoids Android HAL lock; compressImageIfNeeded enforces 1 MB.
       const photo = await withTimeout(
         camera.takePictureAsync({
-          quality: 0.35,
+          quality: 0.45,
           base64: false,
-          skipProcessing: false,
+          skipProcessing: true,
           shutterSound: false,
         }),
         12000,
@@ -152,7 +152,7 @@ export function usePackageIntake(options: {
       }
       capturedUri = photo.uri;
     } finally {
-      // Remount immediately so preview recovers before any compression work.
+      // Full camera off→on so the next snap/OCR is not stuck on a dead session.
       await scanner.recoverAfterStill();
     }
 

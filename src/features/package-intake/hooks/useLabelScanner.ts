@@ -91,6 +91,8 @@ export function useLabelScanner(options?: {
   // Match web: camera stays off until staff taps Open camera.
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
+  /** True while hard-restarting after a still (keeps UI from flashing Open camera). */
+  const [cameraRestarting, setCameraRestarting] = useState(false);
   const cameraReadyRef = useRef(false);
   const [cameraEpoch, setCameraEpoch] = useState(0);
   const [scanningEnabled, setScanningEnabled] = useState(false);
@@ -230,19 +232,51 @@ export function useLabelScanner(options?: {
     setCameraReady(true);
   }
 
+  function delay(ms: number) {
+    return new Promise<void>((resolve) => {
+      setTimeout(resolve, ms);
+    });
+  }
+
   async function waitForCameraReady(ms = 5000): Promise<boolean> {
     const start = Date.now();
     while (Date.now() - start < ms) {
       if (cameraReadyRef.current && cameraRef.current) return true;
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await delay(80);
     }
     return Boolean(cameraReadyRef.current && cameraRef.current);
   }
 
-  /** Remount preview after a still capture so barcode + live view recover. */
+  /**
+   * Android often keeps the camera HAL locked after takePictureAsync.
+   * Key remount alone is not enough — fully unmount, wait, then reopen.
+   */
+  async function hardRestartCamera(): Promise<boolean> {
+    setCameraRestarting(true);
+    try {
+      cameraReadyRef.current = false;
+      setCameraReady(false);
+      setCameraOn(false);
+      await delay(450);
+      setCameraOn(true);
+      setCameraEpoch((value) => value + 1);
+      if (await waitForCameraReady(7000)) return true;
+
+      cameraReadyRef.current = false;
+      setCameraReady(false);
+      setCameraOn(false);
+      await delay(600);
+      setCameraOn(true);
+      setCameraEpoch((value) => value + 1);
+      return waitForCameraReady(7000);
+    } finally {
+      setCameraRestarting(false);
+    }
+  }
+
+  /** Restore live preview after a still capture. */
   async function recoverAfterStill() {
-    bumpCamera();
-    await waitForCameraReady(5000);
+    await hardRestartCamera();
   }
 
   function cancelOcr(message?: string) {
@@ -278,7 +312,7 @@ export function useLabelScanner(options?: {
 
     const session = ocrSession.current;
     ocrBusy.current = true;
-    // Overlay only during the brief still shutter — not during ML Kit.
+    // Overlay covers shutter + hardware restart only (not ML Kit).
     setReading(true);
     setStatus(reason);
     setError(null);
@@ -287,7 +321,7 @@ export function useLabelScanner(options?: {
       // Fast still for OCR only. skipProcessing avoids long native encode stalls.
       const photo = await withTimeout(
         camera.takePictureAsync({
-          quality: 0.7,
+          quality: 0.65,
           skipProcessing: true,
           shutterSound: false,
         }),
@@ -305,11 +339,15 @@ export function useLabelScanner(options?: {
       if (session !== ocrSession.current) return;
       setError(err instanceof Error ? err.message : "OCR failed");
       setStatus("OCR failed · tap Scan barcode again or Re-read label");
-      return;
     } finally {
-      // Remount live preview immediately — do not wait for OCR.
+      // Must fully release the camera HAL before Snap parcel can work.
+      setStatus("Restarting camera…");
+      const live = await hardRestartCamera();
       setReading(false);
-      void recoverAfterStill();
+      if (!live && session === ocrSession.current) {
+        setError("Camera did not restart. Tap Open camera, then Snap parcel.");
+        setStatus("Camera needs reopen");
+      }
     }
 
     if (!labelUri || session !== ocrSession.current) {
@@ -320,9 +358,9 @@ export function useLabelScanner(options?: {
       return;
     }
 
-    // OCR runs on the saved file while camera is already live for Snap parcel.
+    // OCR on the saved file — camera is already live for Snap parcel.
     setOcrRunning(true);
-    setStatus("Reading label text… (camera ready — snap parcel anytime)");
+    setStatus("Reading label text… · camera live — snap parcel now");
     try {
       // Emulator + Play Services often need >60s on first ML Kit Text Recognition use.
       const ocr = await withTimeout(
@@ -525,6 +563,7 @@ export function useLabelScanner(options?: {
     photoUriRef,
     cameraOn,
     cameraReady,
+    cameraRestarting,
     cameraEpoch,
     scanningEnabled: canScan,
     reading,

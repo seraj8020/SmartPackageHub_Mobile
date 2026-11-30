@@ -66,6 +66,7 @@ export function StaffScanCameraScreen() {
           frameSize="large"
           cameraRef={intake.cameraRef}
           cameraOn={intake.cameraOn}
+          cameraRestarting={intake.cameraRestarting}
           cameraEpoch={intake.cameraEpoch}
           scanningEnabled={intake.scanningEnabled}
           reading={intake.reading}
@@ -101,6 +102,7 @@ export function StaffScanCameraScreen() {
 
         <QuickIntakePanel
           cameraOn={intake.cameraOn}
+          cameraReady={intake.cameraReady}
           parcelPhotoReady={intake.parcelPhotoReady}
           damaged={intake.damaged}
           damageNote={intake.damageNote}
