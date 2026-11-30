@@ -291,7 +291,6 @@ export function useLabelScanner(options?: {
       if (!photo?.uri) {
         setError("Could not capture label frame.");
         setScanningEnabled(true);
-        bumpCamera();
         return;
       }
       // OCR needs a sharp frame (high quality). Do NOT treat it as the arrival/parcel
@@ -313,7 +312,6 @@ export function useLabelScanner(options?: {
         setError(
           "OCR native module missing in this install. Rebuild the app on your phone with: npx expo run:android — then open camera and tap Re-read label. Barcode AWB is still filled.",
         );
-        bumpCamera();
         return;
       }
       ocrSupported.current = true;
@@ -368,14 +366,13 @@ export function useLabelScanner(options?: {
         );
       }
       setPhotoState(`OCR ${ocr.elapsedMs}ms · ${ocr.text.length} chars`);
-      // Remount preview after still capture so live camera returns for next package.
-      bumpCamera();
     } catch (err) {
       if (session !== ocrSession.current) return;
       setError(err instanceof Error ? err.message : "OCR failed");
       setStatus("OCR failed · tap Scan barcode again or Re-read label");
-      bumpCamera();
     } finally {
+      // Still capture freezes live preview — remount and wait before Snap parcel.
+      await recoverAfterStill();
       if (session === ocrSession.current) {
         setReading(false);
         ocrBusy.current = false;

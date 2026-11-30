@@ -42,17 +42,22 @@ export async function compressImageIfNeeded(
   }
 
   let currentUri = source;
-  for (const step of COMPRESS_STEPS) {
-    const result = await manipulateAsync(
-      currentUri,
-      [{ resize: { width: step.maxWidth } }],
-      { compress: step.quality, format: SaveFormat.JPEG },
-    );
-    currentUri = result.uri;
-    const size = await fileSizeBytes(currentUri);
-    if (size != null && size <= maxBytes) {
-      return currentUri;
+  try {
+    for (const step of COMPRESS_STEPS) {
+      const result = await manipulateAsync(
+        currentUri,
+        [{ resize: { width: step.maxWidth } }],
+        { compress: step.quality, format: SaveFormat.JPEG },
+      );
+      currentUri = result.uri;
+      const size = await fileSizeBytes(currentUri);
+      if (size != null && size <= maxBytes) {
+        return currentUri;
+      }
     }
+  } catch {
+    // Native manipulator missing / failed — keep original so capture UX still works.
+    return source;
   }
 
   return currentUri;
