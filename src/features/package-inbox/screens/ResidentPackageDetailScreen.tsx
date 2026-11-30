@@ -245,6 +245,38 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           </View>
         ) : null}
 
+        {!loading && (detail?.deliveryScheduleHistory?.length ?? 0) > 0 ? (
+          <View style={styles.scheduleHistory}>
+            <Text style={styles.sectionTitle}>Delivery schedule history</Text>
+            <View style={styles.card}>
+              {detail!.deliveryScheduleHistory!.map((item) => (
+                <View key={item.id} style={styles.historyRow}>
+                  <View style={styles.historyTop}>
+                    <Text style={styles.historyAction}>{item.action}</Text>
+                    {item.isCurrent ? <Text style={styles.historyCurrent}>Current</Text> : null}
+                  </View>
+                  <Text style={styles.historyLabel}>
+                    {item.label || "Door window"}
+                    {item.windowStart
+                      ? ` · ${new Date(item.windowStart).toLocaleString(undefined, {
+                          day: "numeric",
+                          month: "short",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}`
+                      : ""}
+                  </Text>
+                  <Text style={styles.historyMeta}>
+                    {item.cancelledAtUtc
+                      ? `Changed ${new Date(item.cancelledAtUtc).toLocaleString()}`
+                      : `Set ${new Date(item.createdAtUtc).toLocaleString()}`}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
         <Pressable
           style={styles.primaryAction}
           onPress={() => navigation.navigate("AuthorizeCollector", { pkg: current })}
@@ -258,7 +290,11 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           style={styles.deliveryButton}
           onPress={() => navigation.navigate("DeliveryPreference", { pkg: current })}
         >
-          <Text style={styles.deliveryText}>Schedule door delivery</Text>
+          <Text style={styles.deliveryText}>
+            {current.deliverySlotStatus === "booked" || current.deliverySlotLabel
+              ? "Change door delivery schedule"
+              : "Schedule door delivery"}
+          </Text>
         </Pressable>
       </ScrollView>
     </View>
@@ -334,6 +370,32 @@ const styles = StyleSheet.create({
   loading: { marginTop: 20 },
   damageSection: { marginTop: 16 },
   collectorSummary: { marginTop: 16 },
+  scheduleHistory: { marginTop: 16 },
+  historyRow: {
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    gap: 3,
+  },
+  historyTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  historyAction: { fontSize: 12, fontWeight: "700", color: colors.primary },
+  historyCurrent: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#047857",
+    backgroundColor: "#ECFDF5",
+    borderRadius: 999,
+    overflow: "hidden",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  historyLabel: { fontSize: 13, fontWeight: "600", color: colors.text },
+  historyMeta: { fontSize: 11, color: colors.textMuted },
   sectionTitle: {
     marginHorizontal: 16,
     marginBottom: 1,

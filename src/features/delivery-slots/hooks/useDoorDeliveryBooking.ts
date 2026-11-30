@@ -212,9 +212,14 @@ export function useDoorDeliveryBooking(options: {
         windowEnd: deliveryMethod === "DoorDelivery" ? selectedWindow?.windowEnd : undefined,
         notes: deliveryMethod === "DoorDelivery" ? doorNote.trim() || undefined : undefined,
       });
+      const wasBooked =
+        selectedPackage.deliverySlotStatus === "booked" ||
+        Boolean(selectedPackage.deliverySlotLabel);
       setSuccess(
         deliveryMethod === "DoorDelivery"
-          ? `Door delivery booked for ${selectedWindow?.label}.`
+          ? wasBooked
+            ? `Door schedule updated to ${selectedWindow?.label}.`
+            : `Door delivery booked for ${selectedWindow?.label}.`
           : "Counter pickup selected. Staff will keep the package at the hub.",
       );
       setDoorNote("");

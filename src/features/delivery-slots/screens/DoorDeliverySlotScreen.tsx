@@ -282,7 +282,10 @@ function DoorDeliverySlotBody({
           ) : (
             <Text style={styles.saveBtnText}>
               {deliveryMethod === "DoorDelivery"
-                ? "Book door slot"
+                ? selectedPackage.deliverySlotStatus === "booked" ||
+                  Boolean(selectedPackage.deliverySlotLabel)
+                  ? "Update door schedule"
+                  : "Book door slot"
                 : "Confirm counter pickup"}
             </Text>
           )}

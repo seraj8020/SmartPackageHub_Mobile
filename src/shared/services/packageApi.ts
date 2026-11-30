@@ -70,11 +70,25 @@ export interface HubPackage {
   authorizedCollectorExpiresAtUtc?: string;
 }
 
+export interface DeliveryScheduleHistoryItem {
+  id: string;
+  action: string;
+  status: string;
+  label: string;
+  windowStart: string;
+  windowEnd: string;
+  createdAtUtc: string;
+  cancelledAtUtc?: string;
+  notes?: string;
+  isCurrent: boolean;
+}
+
 export interface ResidentPackageDetail extends HubPackage {
   isDamaged: boolean;
   damageNote?: string;
   damagePhotoUrl?: string;
   arrivalPhotoUrl?: string;
+  deliveryScheduleHistory?: DeliveryScheduleHistoryItem[];
 }
 
 export interface HistoryItem {
@@ -336,9 +350,34 @@ export async function getResidentPackageDetail(
   const damage = damageFields(row);
   const packageRow = objectOf(row, "package", "Package", "data", "Data", "result", "Result") ?? row;
   const collector = objectOf(row, "authorizedCollector", "AuthorizedCollector");
+  const historyRaw =
+    (row.deliveryScheduleHistory as unknown) ??
+    (row.DeliveryScheduleHistory as unknown) ??
+    (packageRow.deliveryScheduleHistory as unknown) ??
+    (packageRow.DeliveryScheduleHistory as unknown) ??
+    [];
+  const historyRows = Array.isArray(historyRaw) ? historyRaw : [];
   return {
     ...toHubPackage(packageRow),
     ...damage,
+    deliveryScheduleHistory: historyRows.map((item) => {
+      const entry = item as Record<string, unknown>;
+      return {
+        id: textOf(entry, "id", "Id"),
+        action: textOf(entry, "action", "Action"),
+        status: textOf(entry, "status", "Status"),
+        label: textOf(entry, "label", "Label"),
+        windowStart: textOf(entry, "windowStart", "WindowStart"),
+        windowEnd: textOf(entry, "windowEnd", "WindowEnd"),
+        createdAtUtc: textOf(entry, "createdAtUtc", "CreatedAtUtc"),
+        cancelledAtUtc: textOf(entry, "cancelledAtUtc", "CancelledAtUtc") || undefined,
+        notes: textOf(entry, "notes", "Notes") || undefined,
+        isCurrent:
+          entry.isCurrent === true ||
+          entry.IsCurrent === true ||
+          textOf(entry, "isCurrent", "IsCurrent").toLowerCase() === "true",
+      };
+    }),
     authorizedCollectorId: collector
       ? textOf(collector, "id", "Id") || undefined
       : undefined,
