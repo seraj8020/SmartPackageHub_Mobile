@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { ResidentStackParamList } from "@/app/navigation/types";
@@ -96,42 +96,60 @@ export function ResidentPackageDetailScreen({ route }: Props) {
     setDamageFailed(Boolean(result.isDamaged && !result.damagePhotoUrl));
   }, [pkg.id]);
 
-  useEffect(() => {
-    let active = true;
-    void getResidentSession().then(async (session) => {
-      if (!session) {
-        if (active) {
-          setDetail(pkg as ResidentPackageDetail);
-          setArrivalUrl(pkg.arrivalPhotoUrl);
-          setDamageUrl(pkg.damagePhotoUrl);
-          setArrivalHeaders(pkg.arrivalPhotoUrl ? await arrivalPhotoRequestHeaders(pkg.arrivalPhotoUrl) : undefined);
-          setDamageHeaders(pkg.damagePhotoUrl ? await damagePhotoRequestHeaders(pkg.damagePhotoUrl) : undefined);
-          setArrivalFailed(false);
-          setDamageFailed(Boolean(pkg.isDamaged && !pkg.damagePhotoUrl));
-          setLoading(false);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void getResidentSession().then(async (session) => {
+        if (!session) {
+          if (active) {
+            setDetail(pkg as ResidentPackageDetail);
+            setArrivalUrl(pkg.arrivalPhotoUrl);
+            setDamageUrl(pkg.damagePhotoUrl);
+            setArrivalHeaders(
+              pkg.arrivalPhotoUrl
+                ? await arrivalPhotoRequestHeaders(pkg.arrivalPhotoUrl)
+                : undefined,
+            );
+            setDamageHeaders(
+              pkg.damagePhotoUrl
+                ? await damagePhotoRequestHeaders(pkg.damagePhotoUrl)
+                : undefined,
+            );
+            setArrivalFailed(false);
+            setDamageFailed(Boolean(pkg.isDamaged && !pkg.damagePhotoUrl));
+            setLoading(false);
+          }
+          return;
         }
-        return;
-      }
-      try {
-        if (!active) return;
-        await reloadDetail(session.residentId);
-      } catch {
-        if (active) {
-          setDetail(pkg as ResidentPackageDetail);
-          setArrivalUrl(pkg.arrivalPhotoUrl);
-          setDamageUrl(pkg.damagePhotoUrl);
-          setArrivalHeaders(pkg.arrivalPhotoUrl ? await arrivalPhotoRequestHeaders(pkg.arrivalPhotoUrl) : undefined);
-          setDamageHeaders(pkg.damagePhotoUrl ? await damagePhotoRequestHeaders(pkg.damagePhotoUrl) : undefined);
-          setDamageFailed(Boolean(pkg.isDamaged && !pkg.damagePhotoUrl));
+        try {
+          if (!active) return;
+          await reloadDetail(session.residentId);
+        } catch {
+          if (active) {
+            setDetail(pkg as ResidentPackageDetail);
+            setArrivalUrl(pkg.arrivalPhotoUrl);
+            setDamageUrl(pkg.damagePhotoUrl);
+            setArrivalHeaders(
+              pkg.arrivalPhotoUrl
+                ? await arrivalPhotoRequestHeaders(pkg.arrivalPhotoUrl)
+                : undefined,
+            );
+            setDamageHeaders(
+              pkg.damagePhotoUrl
+                ? await damagePhotoRequestHeaders(pkg.damagePhotoUrl)
+                : undefined,
+            );
+            setDamageFailed(Boolean(pkg.isDamaged && !pkg.damagePhotoUrl));
+          }
+        } finally {
+          if (active) setLoading(false);
         }
-      } finally {
-        if (active) setLoading(false);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [pkg, reloadDetail]);
+      });
+      return () => {
+        active = false;
+      };
+    }, [pkg, reloadDetail]),
+  );
 
   const retryArrival = useCallback(async () => {
     setRetryingArrival(true);
@@ -181,10 +199,7 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           </Text>
         </View>
         <View style={styles.statusRow}>
-          <Text style={styles.status}>
-            {current.status ?? "Shelved"}
-            {current.shelfCode ? ` · ${current.shelfCode}` : ""}
-          </Text>
+          <Text style={styles.status}>{current.status ?? "Shelved"}</Text>
           {current.isDamaged ? <Text style={styles.damaged}>Damaged on arrival</Text> : null}
           {hasCollector ? <Text style={styles.collectorBadge}>Authorized collector</Text> : null}
         </View>

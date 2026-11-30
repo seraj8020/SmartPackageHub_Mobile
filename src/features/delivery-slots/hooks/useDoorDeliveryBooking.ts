@@ -5,9 +5,11 @@ import {
 } from "@/features/delivery-slots/services/deliverySlotApi";
 import type {
   DeliverySlotAvailability,
+  DeliverySlotBooking,
   DeliverySlotWindow,
   PreferredDeliveryMethod,
 } from "@/features/delivery-slots/models/deliverySlot.types";
+import { upsertCachedResidentPackage } from "@/features/package-inbox/services/residentPackageCache";
 import type { HubPackage } from "@/shared/services/packageApi";
 
 function toDateOnly(date: Date): string {
@@ -27,6 +29,65 @@ function formatDayTab(date: Date, index: number): string {
   if (index === 0) return "Today";
   if (index === 1) return "Tomorrow";
   return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+}
+
+function sameInstant(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const left = Date.parse(a);
+  const right = Date.parse(b);
+  if (Number.isFinite(left) && Number.isFinite(right)) return left === right;
+  return a === b;
+}
+
+function sameClockWindow(aStart?: string | null, aEnd?: string | null, window?: DeliverySlotWindow): boolean {
+  if (!aStart || !aEnd || !window) return false;
+  const bookedStart = Date.parse(aStart);
+  const bookedEnd = Date.parse(aEnd);
+  const windowStart = Date.parse(window.windowStart);
+  const windowEnd = Date.parse(window.windowEnd);
+  if (
+    Number.isFinite(bookedStart) &&
+    Number.isFinite(bookedEnd) &&
+    Number.isFinite(windowStart) &&
+    Number.isFinite(windowEnd)
+  ) {
+    const booked = new Date(bookedStart);
+    const winStart = new Date(windowStart);
+    return (
+      booked.getUTCHours() === winStart.getUTCHours() &&
+      booked.getUTCMinutes() === winStart.getUTCMinutes() &&
+      new Date(bookedEnd).getUTCHours() === new Date(windowEnd).getUTCHours() &&
+      new Date(bookedEnd).getUTCMinutes() === new Date(windowEnd).getUTCMinutes()
+    );
+  }
+  return sameInstant(aStart, window.windowStart) && sameInstant(aEnd, window.windowEnd);
+}
+
+function findBookedWindow(
+  windows: DeliverySlotWindow[],
+  pkg: HubPackage,
+): DeliverySlotWindow | null {
+  const byTime = windows.find((window) =>
+    sameClockWindow(pkg.deliverySlotWindowStart, pkg.deliverySlotWindowEnd, window),
+  );
+  if (byTime) return byTime;
+
+  const label = pkg.deliverySlotLabel?.trim().toLowerCase();
+  if (!label) return null;
+  return windows.find((window) => window.label.trim().toLowerCase() === label) ?? null;
+}
+
+function initialDayIndex(
+  dayOptions: Array<{ dateOnly: string }>,
+  pkg: HubPackage,
+): number {
+  const start = pkg.deliverySlotWindowStart;
+  if (!start) return 0;
+  const parsed = Date.parse(start);
+  if (!Number.isFinite(parsed)) return 0;
+  const dateOnly = toDateOnly(new Date(parsed));
+  const index = dayOptions.findIndex((day) => day.dateOnly === dateOnly);
+  return index >= 0 ? index : 0;
 }
 
 export function useDoorDeliveryBooking(options: {
@@ -55,7 +116,9 @@ export function useDoorDeliveryBooking(options: {
       ? "CounterPickup"
       : "DoorDelivery",
   );
-  const [selectedDayIndex, setSelectedDayIndex] = useState(0);
+  const [selectedDayIndex, setSelectedDayIndex] = useState(() =>
+    initialDayIndex(dayOptions, selectedPackage),
+  );
   const [availability, setAvailability] = useState<DeliverySlotAvailability | null>(null);
   const [selectedWindow, setSelectedWindow] = useState<DeliverySlotWindow | null>(null);
   const [doorNote, setDoorNote] = useState("");
@@ -92,13 +155,22 @@ export function useDoorDeliveryBooking(options: {
         setSelectedWindow((current) => {
           const selectable = (window: DeliverySlotWindow) =>
             !window.isFull && !window.isDefaultWindow;
-          if (!current) return data.windows.find(selectable) ?? null;
-          const match = data.windows.find(
-            (window) =>
-              window.windowStart === current.windowStart &&
-              window.windowEnd === current.windowEnd,
-          );
-          if (match && selectable(match)) return match;
+          const bookedDate = selectedPackage.deliverySlotWindowStart
+            ? toDateOnly(new Date(Date.parse(selectedPackage.deliverySlotWindowStart)))
+            : null;
+          const bookedOnThisDay = !bookedDate || bookedDate === day.dateOnly;
+          const booked = bookedOnThisDay
+            ? findBookedWindow(data.windows, selectedPackage)
+            : null;
+          if (booked) return booked;
+          if (current) {
+            const match = data.windows.find(
+              (window) =>
+                window.windowStart === current.windowStart &&
+                window.windowEnd === current.windowEnd,
+            );
+            if (match && selectable(match)) return match;
+          }
           return data.windows.find(selectable) ?? null;
         });
       })
@@ -115,9 +187,9 @@ export function useDoorDeliveryBooking(options: {
     return () => {
       mounted = false;
     };
-  }, [dayOptions, selectedDayIndex, societyId, deliveryMethod]);
+  }, [dayOptions, selectedDayIndex, societyId, deliveryMethod, selectedPackage]);
 
-  async function submitBooking() {
+  async function submitBooking(): Promise<DeliverySlotBooking | null> {
     if (!residentId || !societyId) {
       setError("Resident session is missing. Sign in again.");
       return null;
@@ -146,6 +218,21 @@ export function useDoorDeliveryBooking(options: {
           : "Counter pickup selected. Staff will keep the package at the hub.",
       );
       setDoorNote("");
+
+      // Update inbox cache immediately so the slot label is visible on goBack.
+      upsertCachedResidentPackage(residentId, {
+        id: selectedPackage.id,
+        preferredDeliveryMethod: deliveryMethod,
+        deliverySlotStatus:
+          deliveryMethod === "DoorDelivery" ? result.status || "booked" : undefined,
+        deliverySlotLabel:
+          deliveryMethod === "DoorDelivery" ? selectedWindow?.label ?? result.notes : undefined,
+        deliverySlotWindowStart:
+          deliveryMethod === "DoorDelivery" ? result.windowStart || selectedWindow?.windowStart : undefined,
+        deliverySlotWindowEnd:
+          deliveryMethod === "DoorDelivery" ? result.windowEnd || selectedWindow?.windowEnd : undefined,
+      });
+
       if (deliveryMethod === "DoorDelivery") {
         const day = dayOptions[selectedDayIndex];
         if (day) {

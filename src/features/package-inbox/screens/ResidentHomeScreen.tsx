@@ -145,7 +145,9 @@ export function ResidentHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void load();
+      // Always revalidate on focus so a just-booked door slot shows immediately
+      // (cache may still be "fresh" from before booking).
+      void load(true);
       // Single poller — faster while COD is pending, otherwise soft refresh.
       const intervalMs = pendingCodCount > 0 ? 8000 : 20000;
       const timer = setInterval(() => {

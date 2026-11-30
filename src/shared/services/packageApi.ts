@@ -52,6 +52,8 @@ export interface HubPackage {
   pkgNumber?: string;
   deliverySlotStatus?: string;
   deliverySlotLabel?: string;
+  deliverySlotWindowStart?: string;
+  deliverySlotWindowEnd?: string;
   preferredDeliveryMethod?: "DoorDelivery" | "CounterPickup" | string;
   isDamaged?: boolean;
   damageNote?: string;
@@ -238,6 +240,10 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
     pkgNumber,
     deliverySlotStatus: textOf(row, "deliverySlotStatus", "DeliverySlotStatus") || undefined,
     deliverySlotLabel: textOf(row, "deliverySlotLabel", "DeliverySlotLabel") || undefined,
+    deliverySlotWindowStart:
+      textOf(row, "deliverySlotWindowStart", "DeliverySlotWindowStart") || undefined,
+    deliverySlotWindowEnd:
+      textOf(row, "deliverySlotWindowEnd", "DeliverySlotWindowEnd") || undefined,
     preferredDeliveryMethod:
       textOf(row, "preferredDeliveryMethod", "PreferredDeliveryMethod") || undefined,
     hasArrivalPhoto:
