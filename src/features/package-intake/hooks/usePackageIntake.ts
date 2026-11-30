@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 import NetInfo from "@react-native-community/netinfo";
+import * as FileSystem from "expo-file-system/legacy";
 import {
   confirmIntake,
   linkParcelPhoto,
@@ -17,6 +18,7 @@ import {
   STAFF_NAME_STORAGE_KEY,
 } from "@/features/package-intake/constants";
 import { createClientId } from "@/shared/utils/createClientId";
+import { compressImageIfNeeded } from "@/shared/utils/compressImageForUpload";
 import { useLabelScanner } from "@/features/package-intake/hooks/useLabelScanner";
 import { useResidentMatching } from "@/features/package-intake/hooks/useResidentMatching";
 import { enqueueIntake } from "@/features/package-intake/services/intakeQueueDb";
@@ -133,11 +135,11 @@ export function usePackageIntake(options: {
       throw new Error("Camera is not ready. Open camera, wait for the preview, then snap again.");
     }
     try {
-      // skipProcessing:false so quality compression applies (otherwise full-res phone JPEGs exceed API limits).
+      // skipProcessing:false so camera quality applies; then soft-limit to 1 MB if still large.
       const photo = await withTimeout(
         camera.takePictureAsync({
-          quality: 0.35,
-          base64: options?.withBase64 === true,
+          quality: 0.55,
+          base64: false,
           skipProcessing: false,
           shutterSound: false,
         }),
@@ -147,7 +149,14 @@ export function usePackageIntake(options: {
       if (!photo?.uri) {
         throw new Error("Could not capture parcel photo.");
       }
-      return photo;
+      const uri = await compressImageIfNeeded(photo.uri);
+      if (!options?.withBase64) {
+        return { ...photo, uri, base64: undefined };
+      }
+      const base64 = await FileSystem.readAsStringAsync(uri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      return { ...photo, uri, base64 };
     } finally {
       // Still capture freezes live preview on many Android devices — remount recovers it.
       await scanner.recoverAfterStill();

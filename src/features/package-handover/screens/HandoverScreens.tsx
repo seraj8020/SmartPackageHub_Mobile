@@ -28,6 +28,7 @@ import {
 } from "@/shared/services/packageApi";
 import { formatUnitLabel } from "@/shared/utils/formatUnitLabel";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
+import { compressImageToBase64 } from "@/shared/utils/compressImageForUpload";
 import {
   DISPATCHED_PACKAGES_CACHE_TTL_MS,
   getCachedDispatchedPackages,
@@ -340,15 +341,16 @@ function HandoverForm({ pkg, onBack, onDelivered }: { pkg: HubPackage; onBack: (
   async function captureEvidencePhoto() {
     try {
       const shot = await photoCameraRef.current?.takePictureAsync({
-        quality: 0.55,
-        base64: true,
-        skipProcessing: true,
+        quality: 0.7,
+        base64: false,
+        skipProcessing: false,
       });
-      if (!shot?.base64) {
+      if (!shot?.uri) {
         setError("Unable to capture photo. Try again.");
         return;
       }
-      setPhotoBase64(shot.base64);
+      const { base64 } = await compressImageToBase64(shot.uri);
+      setPhotoBase64(base64);
       setCameraMode("off");
       setError(null);
     } catch {

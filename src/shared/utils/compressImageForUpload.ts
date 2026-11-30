@@ -1,0 +1,71 @@
+import * as FileSystem from "expo-file-system/legacy";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
+
+/** Compress only when larger than this — keeps typical phone snaps crisp. */
+export const IMAGE_UPLOAD_SOFT_LIMIT_BYTES = 1_000_000;
+
+/**
+ * Progressive JPEG steps: shrink dimensions first, then quality.
+ * Stops as soon as size is under the limit so quality stays as high as possible.
+ */
+const COMPRESS_STEPS: ReadonlyArray<{ maxWidth: number; quality: number }> = [
+  { maxWidth: 1920, quality: 0.72 },
+  { maxWidth: 1600, quality: 0.65 },
+  { maxWidth: 1440, quality: 0.58 },
+  { maxWidth: 1280, quality: 0.52 },
+];
+
+async function fileSizeBytes(uri: string): Promise<number | null> {
+  try {
+    const info = await FileSystem.getInfoAsync(uri);
+    if (!info.exists || info.isDirectory || typeof info.size !== "number") return null;
+    return info.size;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns the original URI when already ≤ 1 MB; otherwise writes a JPEG
+ * under the soft limit (best-effort) without aggressive quality loss.
+ */
+export async function compressImageIfNeeded(
+  uri: string,
+  maxBytes: number = IMAGE_UPLOAD_SOFT_LIMIT_BYTES,
+): Promise<string> {
+  const source = uri?.trim();
+  if (!source) return uri;
+
+  const originalSize = await fileSizeBytes(source);
+  if (originalSize != null && originalSize <= maxBytes) {
+    return source;
+  }
+
+  let currentUri = source;
+  for (const step of COMPRESS_STEPS) {
+    const result = await manipulateAsync(
+      currentUri,
+      [{ resize: { width: step.maxWidth } }],
+      { compress: step.quality, format: SaveFormat.JPEG },
+    );
+    currentUri = result.uri;
+    const size = await fileSizeBytes(currentUri);
+    if (size != null && size <= maxBytes) {
+      return currentUri;
+    }
+  }
+
+  return currentUri;
+}
+
+/** Compress (if needed) then return raw base64 JPEG for JSON upload bodies. */
+export async function compressImageToBase64(
+  uri: string,
+  maxBytes: number = IMAGE_UPLOAD_SOFT_LIMIT_BYTES,
+): Promise<{ uri: string; base64: string }> {
+  const readyUri = await compressImageIfNeeded(uri, maxBytes);
+  const base64 = await FileSystem.readAsStringAsync(readyUri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  return { uri: readyUri, base64 };
+}
