@@ -16,6 +16,7 @@ import {
   subscribeToStaffPackages,
 } from "@/features/package-inbox/services/staffPackageCache";
 import { invalidateDispatchedPackagesCache } from "@/features/package-handover/services/handoverPackageCache";
+import { getSocietyPackageReturns } from "@/features/package-returns/services/packageReturnApi";
 import {
   isRunnerRouteEligible,
   isStaffOutForDelivery,
@@ -56,6 +57,7 @@ export function StaffHomeScreen() {
   const [routeEligibleCount, setRouteEligibleCount] = useState(0);
   const [dispatchedCount, setDispatchedCount] = useState(0);
   const [deliveredTodayCount, setDeliveredTodayCount] = useState(0);
+  const [returnShelvedCount, setReturnShelvedCount] = useState(0);
 
   const societyId = session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
 
@@ -112,8 +114,9 @@ export function StaffHomeScreen() {
         getSocietyPackages(societyId),
         getSocietyDispatchedPackages(societyId).catch(() => [] as HubPackage[]),
         getSocietyDeliveredPackages(societyId).catch(() => [] as HubPackage[]),
+        getSocietyPackageReturns(societyId).catch(() => []),
       ])
-        .then(([activeRows, dispatchedRows, deliveredRows]) => {
+        .then(([activeRows, dispatchedRows, deliveredRows, returnRows]) => {
           if (!active) return;
           const byId = new Map<string, HubPackage>();
           for (const row of activeRows) byId.set(row.id, row);
@@ -124,6 +127,7 @@ export function StaffHomeScreen() {
           setCachedStaffPackages(societyId, merged);
           applyCounts(merged);
           setDeliveredTodayCount(deliveredRows.filter((pkg) => isDeliveredToday(pkg)).length);
+          setReturnShelvedCount(returnRows.filter((item) => item.status === "ReturnShelved").length);
         })
         .catch(() => undefined);
       return () => {
@@ -134,7 +138,10 @@ export function StaffHomeScreen() {
   );
 
   const receivedCount = useMemo(() => countByStatus(packages, "Received"), [packages]);
-  const shelvedCount = useMemo(() => countByStatus(packages, "Shelved"), [packages]);
+  const shelvedCount = useMemo(
+    () => countByStatus(packages, "Shelved") + returnShelvedCount,
+    [packages, returnShelvedCount],
+  );
 
   async function signOut() {
     for (const id of new Set(session?.societyIds ?? [societyId])) {

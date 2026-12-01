@@ -24,13 +24,16 @@ export type StaffPackageReturn = {
   residentId: string;
   societyId: string;
   status: string;
+  shelfCode?: string;
   reason: string;
   note?: string;
   requestedAtUtc?: string;
   pkgNumber?: string;
+  isColdStorage: boolean;
   courierPartner?: string;
   courierAwb?: string;
   residentName?: string;
+  towerWing?: string;
   unit?: string;
   hasHubIntakeDamage: boolean;
   hubIntakeDamageNote?: string;

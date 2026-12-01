@@ -69,13 +69,16 @@ export async function getSocietyPackageReturns(societyId: string): Promise<Staff
       residentId: textOf(row, "residentId", "ResidentId"),
       societyId: textOf(row, "societyId", "SocietyId") || societyId,
       status: textOf(row, "status", "Status"),
+      shelfCode: textOf(row, "shelfCode", "ShelfCode") || undefined,
       reason: textOf(row, "reason", "Reason"),
       note: textOf(row, "note", "Note") || undefined,
       requestedAtUtc: textOf(row, "requestedAtUtc", "RequestedAtUtc") || undefined,
       pkgNumber: textOf(row, "pkgNumber", "PkgNumber") || undefined,
+      isColdStorage: row.isColdStorage === true || row.IsColdStorage === true,
       courierPartner: textOf(row, "courierPartner", "CourierPartner") || undefined,
       courierAwb: textOf(row, "courierAwb", "CourierAwb") || undefined,
       residentName: textOf(row, "residentName", "ResidentName") || undefined,
+      towerWing: textOf(row, "towerWing", "TowerWing") || undefined,
       unit: textOf(row, "unit", "Unit") || undefined,
       hasHubIntakeDamage: row.hasHubIntakeDamage === true || row.HasHubIntakeDamage === true,
       hubIntakeDamageNote: textOf(row, "hubIntakeDamageNote", "HubIntakeDamageNote") || undefined,
@@ -86,4 +89,28 @@ export async function getSocietyPackageReturns(societyId: string): Promise<Staff
         : [],
     };
   }).filter((item) => item.id && item.packageId);
+}
+
+async function postReturnAction(path: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const response = await apiFetch(`${API}${path}`, {
+    method: "POST",
+    headers: await authHeaders(),
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new Error(textOf(result, "message", "Message") || `Return update failed (${response.status}).`);
+  }
+  return result;
+}
+
+/** Receive a resident return at the hub. */
+export async function markPackageReturnReceived(returnId: string): Promise<void> {
+  await postReturnAction(`/returns/${encodeURIComponent(returnId)}/receive`);
+}
+
+/** Assign a return to the backend's next available configured shelf. */
+export async function assignPackageReturnShelf(returnId: string, shelfCode: string): Promise<{ shelfCode?: string }> {
+  const result = await postReturnAction(`/returns/${encodeURIComponent(returnId)}/shelf`, { shelfCode });
+  return { shelfCode: textOf(result, "shelfCode", "ShelfCode") || undefined };
 }
