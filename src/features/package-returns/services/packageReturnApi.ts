@@ -1,9 +1,10 @@
 import type {
   PackageReturnReason,
   RequestPackageReturnResponse,
+  ReturnPhotoUpload,
   StaffPackageReturn,
 } from "@/features/package-returns/models/packageReturn.types";
-import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
+import { API, apiFetch, authHeaders, authTokenHeader } from "@/shared/services/apiClient";
 
 function textOf(row: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -12,6 +13,25 @@ function textOf(row: Record<string, unknown>, ...keys: string[]): string {
     if (typeof value === "number" || typeof value === "boolean") return String(value);
   }
   return "";
+}
+
+/** Uploads one resident-selected photo to its return request (separate from intake damage photos). */
+export async function uploadReturnPhoto(returnId: string, photo: ReturnPhotoUpload): Promise<void> {
+  const form = new FormData();
+  form.append("photo", {
+    uri: photo.uri,
+    name: photo.fileName || `return-photo-${Date.now()}.jpg`,
+    type: photo.mimeType || "image/jpeg",
+  } as unknown as Blob);
+  const response = await apiFetch(`${API}/returns/${encodeURIComponent(returnId)}/photos`, {
+    method: "POST",
+    headers: await authTokenHeader(),
+    body: form,
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(textOf(body, "message", "Message") || `Unable to upload photo (${response.status}).`);
+  }
 }
 
 /** Request a resident return for a delivered package. */
@@ -37,7 +57,7 @@ export async function requestPackageReturn(
     );
   }
   return {
-    id: textOf(body, "id", "Id") || undefined,
+    id: textOf(body, "id", "Id", "returnId", "ReturnId") || undefined,
     packageId: textOf(body, "packageId", "PackageId") || packageId,
     status: textOf(body, "status", "Status") || "ReturnRequested",
     message: textOf(body, "message", "Message") || "Return request received.",

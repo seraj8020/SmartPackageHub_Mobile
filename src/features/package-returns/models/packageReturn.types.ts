@@ -18,6 +18,15 @@ export type RequestPackageReturnResponse = {
   message?: string;
 };
 
+/** A local image selected by the resident, before it is uploaded. */
+export type ReturnPhotoUpload = {
+  uri: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+};
+
+export type ReturnPhoto = { id: string };
+
 export type StaffPackageReturn = {
   id: string;
   packageId: string;
@@ -37,7 +46,7 @@ export type StaffPackageReturn = {
   unit?: string;
   hasHubIntakeDamage: boolean;
   hubIntakeDamageNote?: string;
-  photos: Array<{ id: string }>;
+  photos: ReturnPhoto[];
 };
 
 export type ReturnEligibilityInput = {

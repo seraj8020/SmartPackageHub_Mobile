@@ -1,6 +1,8 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,17 +12,19 @@ import {
   TextInput,
   View,
 } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
-import type { PackageReturnReason } from "@/features/package-returns/models/packageReturn.types";
-import { requestPackageReturn } from "@/features/package-returns/services/packageReturnApi";
+import type { PackageReturnReason, ReturnPhotoUpload } from "@/features/package-returns/models/packageReturn.types";
+import { requestPackageReturn, uploadReturnPhoto } from "@/features/package-returns/services/packageReturnApi";
 import { PACKAGE_RETURN_REASON_OPTIONS } from "@/features/package-returns/utils/returnReasonLabels";
 import { colors } from "@/shared/theme/colors";
 
 type Props = NativeStackScreenProps<ResidentStackParamList, "ReturnRequest">;
 
 const MAX_OTHER_NOTE_LENGTH = 240;
+const MAX_PHOTOS = 3;
 const reasons = PACKAGE_RETURN_REASON_OPTIONS;
 
 export function ResidentReturnRequestScreen({ navigation, route }: Props) {
@@ -29,6 +33,9 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [photos, setPhotos] = useState<ReturnPhotoUpload[]>([]);
+  const [returnId, setReturnId] = useState<string | null>(null);
+  const [failedPhotos, setFailedPhotos] = useState<ReturnPhotoUpload[]>([]);
 
   const selectedLabel = reasons.find((option) => option.value === reason)?.label ?? "";
   const noteIsRequired = reason === "Other";
@@ -36,6 +43,79 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   function selectReason(next: PackageReturnReason) {
     setReason(next);
     setError(null);
+  }
+
+  function addAssets(assets: ImagePicker.ImagePickerAsset[]) {
+    const remaining = MAX_PHOTOS - photos.length;
+    setPhotos((current) => [
+      ...current,
+      ...assets.slice(0, remaining).map((asset) => ({
+        uri: asset.uri,
+        fileName: asset.fileName,
+        mimeType: asset.mimeType,
+      })),
+    ]);
+    setError(null);
+  }
+
+  async function choosePhotos() {
+    if (photos.length >= MAX_PHOTOS) return;
+    Alert.alert("Add return photos", "Choose where to add a photo from.", [
+      { text: "Camera", onPress: () => void takePhoto() },
+      { text: "Photo library", onPress: () => void pickPhotos() },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }
+
+  async function takePhoto() {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      setError("Camera permission is needed to add a return photo.");
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 });
+    if (!result.canceled) addAssets(result.assets);
+  }
+
+  async function pickPhotos() {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsMultipleSelection: true,
+      selectionLimit: MAX_PHOTOS - photos.length,
+      quality: 0.8,
+    });
+    if (!result.canceled) addAssets(result.assets);
+  }
+
+  function finish(photoUploadError?: string, uploadedPhotoCount = photos.length - failedPhotos.length) {
+    navigation.replace("ReturnRequested", {
+      packageLabel,
+      reasonLabel: selectedLabel,
+      ...(note.trim() ? { note: note.trim() } : {}),
+      ...(uploadedPhotoCount ? { photoCount: uploadedPhotoCount } : {}),
+      ...(photoUploadError ? { photoUploadError } : {}),
+    });
+  }
+
+  async function uploadPhotos(id: string, photosToUpload: ReturnPhotoUpload[]) {
+    if (!photosToUpload.length) {
+      finish(undefined, photos.length);
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    const failures: ReturnPhotoUpload[] = [];
+    for (const photo of photosToUpload) {
+      try { await uploadReturnPhoto(id, photo); } catch { failures.push(photo); }
+    }
+    setSubmitting(false);
+    if (failures.length) {
+      setFailedPhotos(failures);
+      setError(`${failures.length} photo${failures.length === 1 ? "" : "s"} could not be uploaded. Retry, or submit your return without ${failures.length === 1 ? "it" : "them"}.`);
+      return;
+    }
+    setFailedPhotos([]);
+    finish(undefined, photos.length - failures.length);
   }
 
   async function submit() {
@@ -58,12 +138,11 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     try {
       const session = await getResidentSession();
       if (!session) throw new Error("Your session has expired. Please sign in again.");
-      await requestPackageReturn(packageId, session.residentId, reason, trimmedNote || undefined);
-      navigation.replace("ReturnRequested", {
-        packageLabel,
-        reasonLabel: selectedLabel,
-        ...(trimmedNote ? { note: trimmedNote } : {}),
-      });
+      const response = await requestPackageReturn(packageId, session.residentId, reason, trimmedNote || undefined);
+      if (!photos.length) { finish(); return; }
+      if (!response.id) throw new Error("Return request was created, but its ID was not returned for photo upload.");
+      setReturnId(response.id);
+      await uploadPhotos(response.id, photos);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to request return.");
     } finally {
@@ -122,10 +201,29 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
           style={[styles.noteInput, noteIsRequired && !note.trim() && error && styles.inputError]}
           accessibilityLabel={noteIsRequired ? "Return note, required" : "Return note, optional"}
         />
+        <View style={styles.photoHeader}>
+          <Text style={styles.sectionTitle}>Photos (optional, max {MAX_PHOTOS})</Text>
+          <Text style={styles.counter}>{photos.length}/{MAX_PHOTOS}</Text>
+        </View>
+        <View style={styles.photoList}>
+          {photos.map((photo, index) => (
+            <View key={photo.uri} style={styles.photoTile}>
+              <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
+              <Pressable onPress={() => setPhotos((current) => current.filter((_, itemIndex) => itemIndex !== index))} style={styles.removePhoto} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}>
+                <Text style={styles.removePhotoText}>×</Text>
+              </Pressable>
+            </View>
+          ))}
+          {photos.length < MAX_PHOTOS ? <Pressable onPress={() => void choosePhotos()} style={styles.addPhoto} accessibilityRole="button"><Text style={styles.addPhotoText}>+ Add</Text></Pressable> : null}
+        </View>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
+        {returnId && failedPhotos.length ? <View style={styles.uploadActions}>
+          <Pressable disabled={submitting} onPress={() => void uploadPhotos(returnId, failedPhotos)} style={styles.retryUpload}><Text style={styles.retryUploadText}>Retry photo upload</Text></Pressable>
+          <Pressable disabled={submitting} onPress={() => finish("Some photos could not be uploaded.", photos.length - failedPhotos.length)} style={styles.skipUpload}><Text style={styles.skipUploadText}>Submit without photos</Text></Pressable>
+        </View> : null}
         <Pressable
-          disabled={submitting}
+          disabled={submitting || Boolean(returnId && failedPhotos.length)}
           onPress={() => void submit()}
           style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
           accessibilityRole="button"
@@ -156,8 +254,21 @@ const styles = StyleSheet.create({
   noteHeader: { marginTop: 20, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   counter: { color: colors.textMuted, fontSize: 11, fontVariant: ["tabular-nums"] },
   noteInput: { minHeight: 108, marginTop: 9, padding: 12, borderWidth: 1, borderColor: "#E5E7EB", borderRadius: 11, backgroundColor: colors.surface, color: colors.text, fontSize: 13, lineHeight: 19 },
+  photoHeader: { marginTop: 20, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  photoList: { marginTop: 9, flexDirection: "row", flexWrap: "wrap", gap: 9 },
+  addPhoto: { width: 88, height: 88, borderRadius: 11, borderWidth: 1, borderStyle: "dashed", borderColor: "#9CB6CE", alignItems: "center", justifyContent: "center", backgroundColor: "#F7FAFC" },
+  addPhotoText: { color: colors.primary, fontSize: 13, fontWeight: "800" },
+  photoTile: { width: 88, height: 88, borderRadius: 11, overflow: "hidden", backgroundColor: "#E8EDF2" },
+  photoPreview: { width: "100%", height: "100%" },
+  removePhoto: { position: "absolute", top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: "rgba(15, 23, 42, 0.78)", alignItems: "center", justifyContent: "center" },
+  removePhotoText: { color: "#fff", fontSize: 19, lineHeight: 20 },
   inputError: { borderColor: "#DC2626" },
   error: { marginTop: 8, color: "#B91C1C", fontSize: 12, lineHeight: 17 },
+  uploadActions: { flexDirection: "row", gap: 9, marginTop: 12 },
+  retryUpload: { flex: 1, minHeight: 42, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary },
+  retryUploadText: { color: "#fff", fontSize: 12, fontWeight: "800" },
+  skipUpload: { flex: 1, minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: "#9CB6CE", alignItems: "center", justifyContent: "center" },
+  skipUploadText: { color: colors.primary, fontSize: 12, fontWeight: "800" },
   submitButton: { minHeight: 48, marginTop: 20, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary },
   submitButtonDisabled: { opacity: 0.7 },
   submitText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },

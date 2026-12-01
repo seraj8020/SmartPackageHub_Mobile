@@ -27,6 +27,8 @@ export type ResidentStackParamList = {
     packageLabel: string;
     reasonLabel: string;
     note?: string;
+    photoCount?: number;
+    photoUploadError?: string;
   };
 };
 
