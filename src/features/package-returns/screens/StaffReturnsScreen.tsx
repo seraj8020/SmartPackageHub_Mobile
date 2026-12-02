@@ -43,7 +43,7 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedShelfCode, setSelectedShelfCode] = useState("");
   const [selectedShelfRow, setSelectedShelfRow] = useState("");
-  const shelfPicker = useShelfPicker(societyId);
+  const shelfPicker = useShelfPicker(societyId, "return");
   const availableShelves = shelfPicker.visible.filter((option) => !option.isFull);
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
   async function receiveAndShelveSelected() {
     if (!selected || actionBusy) return;
     if (!availableShelves.some((option) => option.code === selectedShelfCode)) {
-      setActionError("Select an available shelf for this resident's tower and storage type.");
+      setActionError("Select an available return shelf for this resident's tower and storage type.");
       return;
     }
     setActionBusy(true);
@@ -198,15 +198,17 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
                 </View>
               ) : shelfPicker.visible.length === 0 ? (
                 <Text style={styles.shelfEmpty}>
-                  {shelfPicker.storageFilter === "cold"
-                    ? "No available cold shelves for this society."
+                  {shelfPicker.options.length === 0
+                    ? "No return shelves configured. Ask admin to add shelves with purpose Return (same coding as intake)."
+                    : shelfPicker.storageFilter === "cold"
+                    ? "No available cold return shelves for this society."
                     : selected.towerWing
-                      ? `No available shelves for tower ${selected.towerWing}.`
-                      : "No available ambient shelves configured for this society."}
+                      ? `No available return shelves for tower ${selected.towerWing}.`
+                      : "No available ambient return shelves configured for this society."}
                 </Text>
               ) : (
                 <ShelfAssignmentForm
-                  title=""
+                  title="Return shelf"
                   shelf={selectedShelfCode}
                   row={selectedShelfRow}
                   suggested=""

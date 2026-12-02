@@ -8,8 +8,12 @@ import {
 import { towerMatches } from "@/features/shelf-management/utils/towerMatch";
 
 export type ShelfStorageFilter = "ambient" | "cold";
+export type ShelfPurposeFilter = "intake" | "return";
 
-export function useShelfPicker(societyId: string) {
+export function useShelfPicker(
+  societyId: string,
+  purpose: ShelfPurposeFilter = "intake",
+) {
   const [options, setOptions] = useState<ShelfPickerOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,14 +53,22 @@ export function useShelfPicker(societyId: string) {
     };
   }, [societyId, reloadToken]);
 
+  const purposeOptions = useMemo(
+    () =>
+      options.filter((shelf) =>
+        purpose === "return" ? shelf.isReturnShelf : !shelf.isReturnShelf,
+      ),
+    [options, purpose],
+  );
+
   const towerTagged = useMemo(
-    () => options.some((shelf) => Boolean(shelf.towerOrWing?.trim())),
-    [options],
+    () => purposeOptions.some((shelf) => Boolean(shelf.towerOrWing?.trim())),
+    [purposeOptions],
   );
 
   const visible = useMemo(
     () =>
-      options
+      purposeOptions
         .filter((shelf) =>
           storageFilter === "cold" ? shelf.isColdStorage : !shelf.isColdStorage,
         )
@@ -66,7 +78,7 @@ export function useShelfPicker(societyId: string) {
           return towerMatches(shelf.towerOrWing, towerWing);
         })
         .sort((a, b) => a.code.localeCompare(b.code)),
-    [options, storageFilter, towerTagged, towerWing],
+    [purposeOptions, storageFilter, towerTagged, towerWing],
   );
 
   const rows = useMemo(
@@ -75,7 +87,7 @@ export function useShelfPicker(societyId: string) {
   );
 
   function findOption(code: string): ShelfPickerOption | undefined {
-    return options.find(
+    return purposeOptions.find(
       (shelf) => shelf.code.toLowerCase() === code.trim().toLowerCase(),
     );
   }
@@ -93,7 +105,7 @@ export function useShelfPicker(societyId: string) {
   }
 
   function optionsForPackage(tower?: string | null, preferCold = false): ShelfPickerOption[] {
-    return options
+    return purposeOptions
       .filter((shelf) => (preferCold ? shelf.isColdStorage : !shelf.isColdStorage))
       .filter((shelf) => {
         if (preferCold || !tower?.trim() || !towerTagged) return true;
@@ -103,11 +115,12 @@ export function useShelfPicker(societyId: string) {
   }
 
   return {
-    options,
+    options: purposeOptions,
     visible,
     rows,
     loading,
     error,
+    purpose,
     storageFilter,
     towerWing,
     setStorageFilter,

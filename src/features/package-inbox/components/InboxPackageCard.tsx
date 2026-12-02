@@ -8,10 +8,6 @@ import {
 } from "@/shared/services/packageApi";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
-import {
-  shelfCollectLabel,
-  shelfLocationDetail,
-} from "@/features/package-inbox/utils/shelfLocationLabel";
 
 type Props = {
   pkg: HubPackage;
@@ -48,8 +44,6 @@ function preferenceChip(pkg: HubPackage): { text: string; styleKey: "violet" | "
 
 export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders, onPress }: Props) {
   const pref = preferenceChip(pkg);
-  const collect = shelfCollectLabel(pkg);
-  const shelfDetail = shelfLocationDetail(pkg);
   const [photoUrl, setPhotoUrl] = useState<string | undefined>();
   const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(sharedHeaders);
   const [photoFailed, setPhotoFailed] = useState(false);
@@ -140,13 +134,6 @@ export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders,
           </Text>
         ) : null}
 
-        {collect ? (
-          <View style={styles.shelfBlock}>
-            <Text style={styles.shelfCollect}>{collect}</Text>
-            {shelfDetail ? <Text style={styles.shelfDetail}>{shelfDetail}</Text> : null}
-          </View>
-        ) : null}
-
         <View style={styles.chips}>
           {(pkg.status ?? "Shelved") === "Dispatched" ? (
             <Text style={styles.dispatchedChip}>Out for delivery</Text>
@@ -218,9 +205,6 @@ const styles = StyleSheet.create({
   receivedAt: { fontSize: 10, color: "#9CA3AF", fontWeight: "600" },
   title: { marginTop: 2, fontSize: 14, fontWeight: "800", color: colors.text },
   meta: { marginTop: 2, fontSize: 11, color: "#6B7280" },
-  shelfBlock: { marginTop: 4 },
-  shelfCollect: { fontSize: 11, fontWeight: "700", color: "#374151" },
-  shelfDetail: { marginTop: 1, fontSize: 10, color: "#9CA3AF" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 6 },
   shelvedChip: {
     fontSize: 10,

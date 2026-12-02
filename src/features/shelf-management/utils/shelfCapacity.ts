@@ -17,6 +17,7 @@ export type ShelfPickerOption = {
   remaining: number;
   isFull: boolean;
   isColdStorage: boolean;
+  isReturnShelf: boolean;
 };
 
 /** Use API capacity as-is. Do not invent a large default (old code used 40). */
@@ -65,6 +66,7 @@ export function toShelfPickerOption(shelf: ShelfInventoryItem): ShelfPickerOptio
     remaining,
     isFull: shelf.isFull || (capacity > 0 && remaining <= 0),
     isColdStorage: shelf.isColdStorage,
+    isReturnShelf: shelf.isReturnShelf === true,
   };
 }
 

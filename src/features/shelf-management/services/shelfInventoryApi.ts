@@ -35,6 +35,7 @@ export function mapShelfInventoryRow(row: Record<string, unknown>): ShelfInvento
     packageCount: Number(row.packageCount ?? row.PackageCount) || 0,
     isFull: row.isFull === true || row.IsFull === true,
     isColdStorage: row.isColdStorage === true || row.IsColdStorage === true,
+    isReturnShelf: row.isReturnShelf === true || row.IsReturnShelf === true,
     packages: (packagesRaw ?? []).map(mapShelfPackage),
   };
 }

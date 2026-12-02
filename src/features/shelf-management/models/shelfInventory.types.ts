@@ -15,5 +15,6 @@ export interface ShelfInventoryItem {
   packageCount: number;
   isFull: boolean;
   isColdStorage: boolean;
+  isReturnShelf: boolean;
   packages: ShelfPackage[];
 }

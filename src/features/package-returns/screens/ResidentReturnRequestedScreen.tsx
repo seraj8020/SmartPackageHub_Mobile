@@ -13,7 +13,9 @@ export function ResidentReturnRequestedScreen({ navigation, route }: Props) {
       <View style={styles.content}>
         <View style={styles.iconWrap}><Ionicons name="checkmark" size={34} color="#047857" /></View>
         <Text style={styles.title}>Return request received</Text>
-        <Text style={styles.body}>Staff will review your reason and guide the next step.</Text>
+        <Text style={styles.body}>
+          Staff will receive your parcel at the hub return rack and hold it for courier pickup.
+        </Text>
 
         <View style={styles.summary}>
           <Text style={styles.label}>Package</Text>

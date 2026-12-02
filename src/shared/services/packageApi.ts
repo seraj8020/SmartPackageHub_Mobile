@@ -711,15 +711,22 @@ export async function dispatchPackage(
   return { success: true, packageId, message };
 }
 
-/** Resident unavailable at door — return package to hub; shelf slot stays reserved. */
+/** Resident unavailable at door — return to previous intake slot or another free slot. */
 export async function reShelveAfterFailedDelivery(
   packageId: string,
-): Promise<PackageStatusUpdateResponse> {
+  shelfCode?: string | null,
+): Promise<PackageStatusUpdateResponse & { shelfCode?: string }> {
   const response = await apiFetch(
     `${API}/packages/${encodeURIComponent(packageId)}/re-shelve-failed-delivery`,
     {
       method: "POST",
-      headers: await authHeaders(),
+      headers: {
+        ...(await authHeaders()),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        shelfCode: shelfCode?.trim() || undefined,
+      }),
     },
   );
   const body = (await response.json().catch(() => ({}))) as {
@@ -727,6 +734,8 @@ export async function reShelveAfterFailedDelivery(
     Succeeded?: boolean;
     message?: string;
     Message?: string;
+    shelfCode?: string;
+    ShelfCode?: string;
   };
   const message = body.message ?? body.Message;
   const succeeded = body.succeeded === true || body.Succeeded === true;
@@ -736,7 +745,12 @@ export async function reShelveAfterFailedDelivery(
   if (!succeeded) {
     throw new Error(message ?? "Unable to return package to shelf.");
   }
-  return { success: true, packageId, message };
+  return {
+    success: true,
+    packageId,
+    message,
+    shelfCode: (body.shelfCode ?? body.ShelfCode ?? shelfCode?.trim()) || undefined,
+  };
 }
 
 export interface MarkTowerFloorArrivalResponse {
