@@ -29,6 +29,7 @@ import {
 import { formatUnitLabel } from "@/shared/utils/formatUnitLabel";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
 import { compressImageToBase64 } from "@/shared/utils/compressImageForUpload";
+import { maskPickupOtp } from "@/shared/utils/maskPickupOtp";
 import {
   DISPATCHED_PACKAGES_CACHE_TTL_MS,
   getCachedDispatchedPackages,
@@ -370,10 +371,11 @@ function HandoverForm({ pkg, onBack, onDelivered }: { pkg: HubPackage; onBack: (
     try {
       const result = await generatePackagePickupOtp(pkg.id);
       setGeneratedOtp(result.pickupOtp);
-      setOtp(result.pickupOtp);
+      // Do not prefill the entry field with the full OTP — staff must enter what the resident shares.
+      setOtp("");
       setOtpNotice(result.message ?? (result.smsQueued
-        ? "SMS queued to the resident. Confirm the code below, then verify."
-        : "Code created, but SMS was not queued. Share the displayed OTP with the resident."));
+        ? "SMS queued to the resident. Ask them for the code, then enter it below."
+        : "Code created, but SMS was not queued. Ask the resident for the OTP they received."));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to generate a new pickup code.");
     } finally {
@@ -490,7 +492,7 @@ function HandoverForm({ pkg, onBack, onDelivered }: { pkg: HubPackage; onBack: (
           {generatedOtp ? (
             <View style={styles.generatedOtpBox}>
               <Text style={styles.generatedOtpLabel}>NEW RESIDENT OTP</Text>
-              <Text style={styles.generatedOtpValue}>{generatedOtp.replace(/(\d{3})(?=\d)/, "$1 ")}</Text>
+              <Text style={styles.generatedOtpValue}>{maskPickupOtp(generatedOtp)}</Text>
               {otpNotice ? <Text style={styles.otpNotice}>{otpNotice}</Text> : null}
             </View>
           ) : null}

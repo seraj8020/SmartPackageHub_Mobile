@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import QRCode from "react-native-qrcode-svg";
 import type { ConfirmIntakeResult } from "@/features/package-intake/services/intakeApi";
 import { colors } from "@/shared/theme/colors";
+import { maskPickupOtp } from "@/shared/utils/maskPickupOtp";
 
 type Props = {
   receipt: ConfirmIntakeResult;
@@ -72,7 +73,7 @@ export function IntakeReceiptCard({
               {receipt.pickupOtp ? (
                 <>
                   <Text style={styles.otpLabel}>Pickup OTP</Text>
-                  <Text style={styles.otpValue}>{receipt.pickupOtp}</Text>
+                  <Text style={styles.otpValue}>{maskPickupOtp(receipt.pickupOtp)}</Text>
                 </>
               ) : null}
               <Text style={styles.otpHint}>Push and WhatsApp queued</Text>
