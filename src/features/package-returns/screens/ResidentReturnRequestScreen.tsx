@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -36,6 +36,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   const [photos, setPhotos] = useState<ReturnPhotoUpload[]>([]);
   const [returnId, setReturnId] = useState<string | null>(null);
   const [failedPhotos, setFailedPhotos] = useState<ReturnPhotoUpload[]>([]);
+  const [pickingPhotos, setPickingPhotos] = useState(false);
 
   const selectedLabel = reasons.find((option) => option.value === reason)?.label ?? "";
   const noteIsRequired = reason === "Other";
@@ -45,21 +46,48 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     setError(null);
   }
 
-  function addAssets(assets: ImagePicker.ImagePickerAsset[]) {
-    const remaining = MAX_PHOTOS - photos.length;
-    setPhotos((current) => [
-      ...current,
-      ...assets.slice(0, remaining).map((asset) => ({
-        uri: asset.uri,
-        fileName: asset.fileName,
-        mimeType: asset.mimeType,
-      })),
-    ]);
+  const addAssets = useCallback((assets: ImagePicker.ImagePickerAsset[]) => {
+    setPhotos((current) => {
+      const remaining = MAX_PHOTOS - current.length;
+      return [
+        ...current,
+        ...assets.slice(0, remaining).map((asset) => ({
+          uri: asset.uri,
+          sortOrder: 0,
+          fileName: asset.fileName,
+          mimeType: asset.mimeType,
+        })),
+      ].map((photo, index) => ({ ...photo, sortOrder: index }));
+    });
     setError(null);
-  }
+  }, []);
+
+  const handlePickerResult = useCallback((result: ImagePicker.ImagePickerResult | ImagePicker.ImagePickerErrorResult) => {
+    if ("canceled" in result) {
+      if (!result.canceled && result.assets) addAssets(result.assets);
+      return;
+    }
+    setError(result.message || "Could not add the selected photo. Please try again.");
+  }, [addAssets]);
+
+  // Android can recreate the activity while the system picker is open. Expo retains
+  // that result natively; recover it when this screen is mounted again.
+  useEffect(() => {
+    let active = true;
+    void ImagePicker.getPendingResultAsync()
+      .then((result) => {
+        if (active && result) handlePickerResult(result);
+      })
+      .catch(() => {
+        if (active) setError("Could not recover the selected photo. Please add it again.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [handlePickerResult]);
 
   async function choosePhotos() {
-    if (photos.length >= MAX_PHOTOS) return;
+    if (photos.length >= MAX_PHOTOS || pickingPhotos) return;
     Alert.alert("Add return photos", "Choose where to add a photo from.", [
       { text: "Camera", onPress: () => void takePhoto() },
       { text: "Photo library", onPress: () => void pickPhotos() },
@@ -68,23 +96,44 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   }
 
   async function takePhoto() {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      setError("Camera permission is needed to add a return photo.");
-      return;
+    setPickingPhotos(true);
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        setError(permission.canAskAgain
+          ? "Camera permission is needed to add a return photo."
+          : "Enable camera permission for Smart Package Hub in your device settings, then try again.");
+        return;
+      }
+      handlePickerResult(await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 }));
+    } catch {
+      setError("Could not open the camera. Please try again.");
+    } finally {
+      setPickingPhotos(false);
     }
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 });
-    if (!result.canceled) addAssets(result.assets);
   }
 
   async function pickPhotos() {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsMultipleSelection: true,
-      selectionLimit: MAX_PHOTOS - photos.length,
-      quality: 0.8,
-    });
-    if (!result.canceled) addAssets(result.assets);
+    setPickingPhotos(true);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setError(permission.canAskAgain
+          ? "Photo library permission is needed to add a return photo."
+          : "Enable photo library permission for Smart Package Hub in your device settings, then try again.");
+        return;
+      }
+      handlePickerResult(await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsMultipleSelection: true,
+        selectionLimit: MAX_PHOTOS - photos.length,
+        quality: 0.8,
+      }));
+    } catch {
+      setError("Could not open your photo library. Please try again.");
+    } finally {
+      setPickingPhotos(false);
+    }
   }
 
   function finish(photoUploadError?: string, uploadedPhotoCount = photos.length - failedPhotos.length) {
@@ -105,13 +154,19 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     setSubmitting(true);
     setError(null);
     const failures: ReturnPhotoUpload[] = [];
+    let lastFailureMessage: string | null = null;
     for (const photo of photosToUpload) {
-      try { await uploadReturnPhoto(id, photo); } catch { failures.push(photo); }
+      try {
+        await uploadReturnPhoto(id, photo);
+      } catch (cause) {
+        failures.push(photo);
+        if (cause instanceof Error) lastFailureMessage = cause.message;
+      }
     }
     setSubmitting(false);
     if (failures.length) {
       setFailedPhotos(failures);
-      setError(`${failures.length} photo${failures.length === 1 ? "" : "s"} could not be uploaded. Retry, or submit your return without ${failures.length === 1 ? "it" : "them"}.`);
+      setError(`${failures.length} photo${failures.length === 1 ? "" : "s"} could not be uploaded. ${lastFailureMessage ?? "Retry, or submit your return without them."}`);
       return;
     }
     setFailedPhotos([]);
@@ -209,12 +264,12 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
           {photos.map((photo, index) => (
             <View key={photo.uri} style={styles.photoTile}>
               <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
-              <Pressable onPress={() => setPhotos((current) => current.filter((_, itemIndex) => itemIndex !== index))} style={styles.removePhoto} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}>
+              <Pressable onPress={() => setPhotos((current) => current.filter((_, itemIndex) => itemIndex !== index).map((item, itemIndex) => ({ ...item, sortOrder: itemIndex })))} style={styles.removePhoto} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}>
                 <Text style={styles.removePhotoText}>×</Text>
               </Pressable>
             </View>
           ))}
-          {photos.length < MAX_PHOTOS ? <Pressable onPress={() => void choosePhotos()} style={styles.addPhoto} accessibilityRole="button"><Text style={styles.addPhotoText}>+ Add</Text></Pressable> : null}
+          {photos.length < MAX_PHOTOS ? <Pressable disabled={pickingPhotos} onPress={() => void choosePhotos()} style={[styles.addPhoto, pickingPhotos && styles.addPhotoDisabled]} accessibilityRole="button" accessibilityLabel="Add return photo"><Text style={styles.addPhotoText}>{pickingPhotos ? "Opening…" : "+ Add"}</Text></Pressable> : null}
         </View>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
@@ -257,6 +312,7 @@ const styles = StyleSheet.create({
   photoHeader: { marginTop: 20, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   photoList: { marginTop: 9, flexDirection: "row", flexWrap: "wrap", gap: 9 },
   addPhoto: { width: 88, height: 88, borderRadius: 11, borderWidth: 1, borderStyle: "dashed", borderColor: "#9CB6CE", alignItems: "center", justifyContent: "center", backgroundColor: "#F7FAFC" },
+  addPhotoDisabled: { opacity: 0.55 },
   addPhotoText: { color: colors.primary, fontSize: 13, fontWeight: "800" },
   photoTile: { width: 88, height: 88, borderRadius: 11, overflow: "hidden", backgroundColor: "#E8EDF2" },
   photoPreview: { width: "100%", height: "100%" },

@@ -21,6 +21,7 @@ export type RequestPackageReturnResponse = {
 /** A local image selected by the resident, before it is uploaded. */
 export type ReturnPhotoUpload = {
   uri: string;
+  sortOrder: number;
   fileName?: string | null;
   mimeType?: string | null;
 };

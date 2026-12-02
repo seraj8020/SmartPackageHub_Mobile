@@ -4,7 +4,8 @@ import type {
   ReturnPhotoUpload,
   StaffPackageReturn,
 } from "@/features/package-returns/models/packageReturn.types";
-import { API, apiFetch, authHeaders, authTokenHeader } from "@/shared/services/apiClient";
+import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
+import { compressImageToBase64 } from "@/shared/utils/compressImageForUpload";
 
 function textOf(row: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -15,18 +16,16 @@ function textOf(row: Record<string, unknown>, ...keys: string[]): string {
   return "";
 }
 
-/** Uploads one resident-selected photo to its return request (separate from intake damage photos). */
+/** Uploads one resident-selected photo using the return API's JSON/base64 contract. */
 export async function uploadReturnPhoto(returnId: string, photo: ReturnPhotoUpload): Promise<void> {
-  const form = new FormData();
-  form.append("photo", {
-    uri: photo.uri,
-    name: photo.fileName || `return-photo-${Date.now()}.jpg`,
-    type: photo.mimeType || "image/jpeg",
-  } as unknown as Blob);
+  const { base64 } = await compressImageToBase64(photo.uri);
   const response = await apiFetch(`${API}/returns/${encodeURIComponent(returnId)}/photos`, {
     method: "POST",
-    headers: await authTokenHeader(),
-    body: form,
+    headers: await authHeaders(),
+    body: JSON.stringify({
+      imageBase64: base64,
+      sortOrder: photo.sortOrder,
+    }),
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
