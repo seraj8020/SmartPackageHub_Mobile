@@ -24,6 +24,8 @@ export type ReturnPhotoUpload = {
   sortOrder: number;
   fileName?: string | null;
   mimeType?: string | null;
+  /** True only for our compressed cache copy; safe to remove after upload. */
+  isTemporaryUploadFile?: boolean;
 };
 
 export type ReturnPhoto = { id: string };

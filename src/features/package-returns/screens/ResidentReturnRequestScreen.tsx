@@ -18,8 +18,14 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import type { PackageReturnReason, ReturnPhotoUpload } from "@/features/package-returns/models/packageReturn.types";
 import { requestPackageReturn, uploadReturnPhoto } from "@/features/package-returns/services/packageReturnApi";
+import {
+  clearReturnRequestDraft,
+  getReturnRequestDraft,
+  saveReturnRequestDraft,
+} from "@/features/package-returns/services/returnRequestDraftStorage";
 import { PACKAGE_RETURN_REASON_OPTIONS } from "@/features/package-returns/utils/returnReasonLabels";
 import { colors } from "@/shared/theme/colors";
+import { deleteTemporaryUploadFile, prepareReturnPhotoForUpload } from "@/shared/utils/compressImageForUpload";
 
 type Props = NativeStackScreenProps<ResidentStackParamList, "ReturnRequest">;
 
@@ -37,6 +43,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   const [returnId, setReturnId] = useState<string | null>(null);
   const [failedPhotos, setFailedPhotos] = useState<ReturnPhotoUpload[]>([]);
   const [pickingPhotos, setPickingPhotos] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(false);
 
   const selectedLabel = reasons.find((option) => option.value === reason)?.label ?? "";
   const noteIsRequired = reason === "Other";
@@ -46,45 +53,92 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     setError(null);
   }
 
-  const addAssets = useCallback((assets: ImagePicker.ImagePickerAsset[]) => {
-    setPhotos((current) => {
-      const remaining = MAX_PHOTOS - current.length;
-      return [
-        ...current,
-        ...assets.slice(0, remaining).map((asset) => ({
-          uri: asset.uri,
+  const saveDraft = useCallback(async (next?: Partial<{
+    reason: PackageReturnReason | null;
+    note: string;
+    photos: ReturnPhotoUpload[];
+    pickerPending: boolean;
+  }>) => {
+    await saveReturnRequestDraft({
+      packageId,
+      packageLabel,
+      reason: next?.reason ?? reason,
+      note: next?.note ?? note,
+      photos: next?.photos ?? photos,
+      pickerPending: next?.pickerPending ?? false,
+    }).catch(() => undefined);
+  }, [note, packageId, packageLabel, photos, reason]);
+
+  const addAssets = useCallback(async (assets: ImagePicker.ImagePickerAsset[]) => {
+    const remaining = MAX_PHOTOS - photos.length;
+    const prepared: ReturnPhotoUpload[] = [];
+    let preparationError: string | null = null;
+    for (const asset of assets.slice(0, remaining)) {
+      try {
+        const output = await prepareReturnPhotoForUpload(asset.uri);
+        prepared.push({
+          uri: output.uri,
           sortOrder: 0,
           fileName: asset.fileName,
-          mimeType: asset.mimeType,
-        })),
-      ].map((photo, index) => ({ ...photo, sortOrder: index }));
-    });
-    setError(null);
-  }, []);
+          mimeType: "image/jpeg",
+          isTemporaryUploadFile: output.isTemporaryUploadFile,
+        });
+      } catch (cause) {
+        preparationError = cause instanceof Error ? cause.message : "Could not prepare the selected photo.";
+      }
+    }
+    if (prepared.length) {
+      setPhotos((current) => {
+        const next = [...current, ...prepared].slice(0, MAX_PHOTOS).map((photo, index) => ({ ...photo, sortOrder: index }));
+        void saveDraft({ photos: next });
+        return next;
+      });
+    }
+    setError(preparationError);
+  }, [photos.length, saveDraft]);
 
   const handlePickerResult = useCallback((result: ImagePicker.ImagePickerResult | ImagePicker.ImagePickerErrorResult) => {
     if ("canceled" in result) {
-      if (!result.canceled && result.assets) addAssets(result.assets);
+      if (!result.canceled && result.assets) void addAssets(result.assets);
+      else void saveDraft({ pickerPending: false });
       return;
     }
+    void saveDraft({ pickerPending: false });
     setError(result.message || "Could not add the selected photo. Please try again.");
-  }, [addAssets]);
+  }, [addAssets, saveDraft]);
 
   // Android can recreate the activity while the system picker is open. Expo retains
   // that result natively; recover it when this screen is mounted again.
   useEffect(() => {
     let active = true;
-    void ImagePicker.getPendingResultAsync()
-      .then((result) => {
-        if (active && result) handlePickerResult(result);
-      })
-      .catch(() => {
-        if (active) setError("Could not recover the selected photo. Please add it again.");
-      });
+    if (!draftLoaded) return () => { active = false; };
+    void ImagePicker.getPendingResultAsync().then((result) => {
+      if (active && result) handlePickerResult(result);
+    }).catch(() => {
+      if (active) setError("Could not recover the selected photo. Please add it again.");
+    });
     return () => {
       active = false;
     };
-  }, [handlePickerResult]);
+  }, [draftLoaded, handlePickerResult]);
+
+  useEffect(() => {
+    let active = true;
+    void getReturnRequestDraft().then((draft) => {
+      if (!active) return;
+      if (draft?.packageId === packageId) {
+        setReason(draft.reason);
+        setNote(draft.note);
+        setPhotos(draft.photos.slice(0, MAX_PHOTOS));
+      }
+      setDraftLoaded(true);
+    });
+    return () => { active = false; };
+  }, [packageId]);
+
+  useEffect(() => {
+    if (draftLoaded) void saveDraft();
+  }, [draftLoaded, note, photos, reason, saveDraft]);
 
   async function choosePhotos() {
     if (photos.length >= MAX_PHOTOS || pickingPhotos) return;
@@ -98,15 +152,18 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   async function takePhoto() {
     setPickingPhotos(true);
     try {
+      await saveDraft({ pickerPending: true });
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
+        await saveDraft({ pickerPending: false });
         setError(permission.canAskAgain
           ? "Camera permission is needed to add a return photo."
           : "Enable camera permission for Smart Package Hub in your device settings, then try again.");
         return;
       }
-      handlePickerResult(await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 }));
+      handlePickerResult(await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.6 }));
     } catch {
+      await saveDraft({ pickerPending: false });
       setError("Could not open the camera. Please try again.");
     } finally {
       setPickingPhotos(false);
@@ -116,8 +173,10 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   async function pickPhotos() {
     setPickingPhotos(true);
     try {
+      await saveDraft({ pickerPending: true });
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
+        await saveDraft({ pickerPending: false });
         setError(permission.canAskAgain
           ? "Photo library permission is needed to add a return photo."
           : "Enable photo library permission for Smart Package Hub in your device settings, then try again.");
@@ -127,9 +186,10 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
         mediaTypes: ["images"],
         allowsMultipleSelection: true,
         selectionLimit: MAX_PHOTOS - photos.length,
-        quality: 0.8,
+        quality: 0.6,
       }));
     } catch {
+      await saveDraft({ pickerPending: false });
       setError("Could not open your photo library. Please try again.");
     } finally {
       setPickingPhotos(false);
@@ -137,12 +197,24 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   }
 
   function finish(photoUploadError?: string, uploadedPhotoCount = photos.length - failedPhotos.length) {
+    void Promise.all(photos.map((photo) => deleteTemporaryUploadFile(photo.uri, photo.isTemporaryUploadFile)));
+    void clearReturnRequestDraft();
     navigation.replace("ReturnRequested", {
       packageLabel,
       reasonLabel: selectedLabel,
       ...(note.trim() ? { note: note.trim() } : {}),
       ...(uploadedPhotoCount ? { photoCount: uploadedPhotoCount } : {}),
       ...(photoUploadError ? { photoUploadError } : {}),
+    });
+  }
+
+  function removePhoto(index: number) {
+    setPhotos((current) => {
+      const removed = current[index];
+      if (removed) void deleteTemporaryUploadFile(removed.uri, removed.isTemporaryUploadFile);
+      const next = current.filter((_, itemIndex) => itemIndex !== index).map((item, itemIndex) => ({ ...item, sortOrder: itemIndex }));
+      void saveDraft({ photos: next });
+      return next;
     });
   }
 
@@ -158,6 +230,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     for (const photo of photosToUpload) {
       try {
         await uploadReturnPhoto(id, photo);
+        await deleteTemporaryUploadFile(photo.uri, photo.isTemporaryUploadFile);
       } catch (cause) {
         failures.push(photo);
         if (cause instanceof Error) lastFailureMessage = cause.message;
@@ -264,7 +337,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
           {photos.map((photo, index) => (
             <View key={photo.uri} style={styles.photoTile}>
               <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
-              <Pressable onPress={() => setPhotos((current) => current.filter((_, itemIndex) => itemIndex !== index).map((item, itemIndex) => ({ ...item, sortOrder: itemIndex })))} style={styles.removePhoto} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}>
+              <Pressable onPress={() => removePhoto(index)} style={styles.removePhoto} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}>
                 <Text style={styles.removePhotoText}>×</Text>
               </Pressable>
             </View>

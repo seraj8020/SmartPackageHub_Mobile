@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { ActivityIndicator, View } from "react-native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import type { ResidentStackParamList } from "@/app/navigation/types";
 import { ResidentHubHomeScreen } from "@/features/package-inbox/screens/ResidentHubHomeScreen";
@@ -13,6 +15,7 @@ import { ResidentReturnRequestScreen } from "@/features/package-returns/screens/
 import { ResidentReturnRequestedScreen } from "@/features/package-returns/screens/ResidentReturnRequestedScreen";
 import { colors } from "@/shared/theme/colors";
 import { hubColors } from "@/shared/ui/hub/hubTheme";
+import { getReturnRequestDraft, type ReturnRequestDraft } from "@/features/package-returns/services/returnRequestDraftStorage";
 
 const Stack = createNativeStackNavigator<ResidentStackParamList>();
 
@@ -25,9 +28,19 @@ const detailScreenOptions = {
 };
 
 export function ResidentStackNavigator() {
+  const [draft, setDraft] = useState<ReturnRequestDraft | null | undefined>(undefined);
+
+  useEffect(() => {
+    void getReturnRequestDraft().then(setDraft);
+  }, []);
+
+  if (draft === undefined) {
+    return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: hubColors.background }}><ActivityIndicator color={colors.primary} /></View>;
+  }
+
   return (
     <Stack.Navigator
-      initialRouteName="Home"
+      initialRouteName={draft?.pickerPending ? "ReturnRequest" : "Home"}
       screenOptions={{
         headerStyle: { backgroundColor: hubColors.surface },
         headerTintColor: hubColors.text,
@@ -49,11 +62,7 @@ export function ResidentStackNavigator() {
         options={{ ...detailScreenOptions, title: "Authorize collector", headerBackTitle: "Package" }}
       />
       <Stack.Screen name="History" component={ResidentHistoryScreen} options={{ ...detailScreenOptions, title: "History" }} />
-      <Stack.Screen
-        name="ReturnRequest"
-        component={ResidentReturnRequestScreen}
-        options={{ ...detailScreenOptions, title: "Request return", headerBackTitle: "History" }}
-      />
+      <Stack.Screen name="ReturnRequest" component={ResidentReturnRequestScreen} initialParams={draft?.pickerPending ? { packageId: draft.packageId, packageLabel: draft.packageLabel } : undefined} options={{ ...detailScreenOptions, title: "Request return", headerBackTitle: "History" }} />
       <Stack.Screen
         name="ReturnRequested"
         component={ResidentReturnRequestedScreen}
