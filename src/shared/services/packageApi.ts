@@ -49,6 +49,8 @@ export interface HubPackage {
   returnStatus?: string;
   returnReason?: string;
   returnNote?: string;
+  /** Resident-provided evidence for a return request; distinct from intake damage photos. */
+  returnPhotos?: Array<{ id: string }>;
   returnRequestedAt?: string;
   isCod?: boolean;
   codAmount?: number;
@@ -394,6 +396,7 @@ export async function getResidentPackageDetail(
   const packageRow = objectOf(row, "package", "Package", "data", "Data", "result", "Result") ?? row;
   const collector = objectOf(row, "authorizedCollector", "AuthorizedCollector");
   const yourReturn = objectOf(row, "yourReturnRequest", "YourReturnRequest");
+  const returnPhotoRows = yourReturn?.photos ?? yourReturn?.Photos;
   const mapped = toHubPackage(packageRow);
   const historyRaw =
     (row.deliveryScheduleHistory as unknown) ??
@@ -417,6 +420,11 @@ export async function getResidentPackageDetail(
       (yourReturn ? textOf(yourReturn, "note", "Note") : "") ||
       mapped.returnNote ||
       undefined,
+    returnPhotos: Array.isArray(returnPhotoRows)
+      ? returnPhotoRows.map((photo: unknown) => ({
+          id: textOf((photo ?? {}) as Record<string, unknown>, "id", "Id"),
+        })).filter((photo) => Boolean(photo.id))
+      : mapped.returnPhotos,
     returnRequestedAt:
       (yourReturn ? textOf(yourReturn, "requestedAtUtc", "RequestedAtUtc") : "") ||
       mapped.returnRequestedAt ||

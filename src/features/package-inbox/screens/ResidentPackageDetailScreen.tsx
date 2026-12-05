@@ -25,6 +25,7 @@ import {
   refreshDamagePhotoUrl,
   type ResidentPackageDetail,
 } from "@/shared/services/packageApi";
+import { API, authTokenHeader } from "@/shared/services/apiClient";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -84,6 +85,7 @@ export function ResidentPackageDetailScreen({ route }: Props) {
   const [damageHeaders, setDamageHeaders] = useState<Record<string, string> | undefined>();
   const [retryingArrival, setRetryingArrival] = useState(false);
   const [retryingDamage, setRetryingDamage] = useState(false);
+  const [returnPhotoHeaders, setReturnPhotoHeaders] = useState<Record<string, string>>({});
 
   const reloadDetail = useCallback(async (ownerId: string) => {
     const result = await getResidentPackageDetail(ownerId, pkg.id);
@@ -154,6 +156,8 @@ export function ResidentPackageDetailScreen({ route }: Props) {
       };
     }, [pkg, reloadDetail]),
   );
+
+  useEffect(() => { void authTokenHeader().then(setReturnPhotoHeaders); }, []);
 
   const retryArrival = useCallback(async () => {
     setRetryingArrival(true);
@@ -299,6 +303,18 @@ export function ResidentPackageDetailScreen({ route }: Props) {
                 {formatPackageReturnReason(current.returnReason)}
               </Text>
               {current.returnNote ? <Text style={styles.note}>{current.returnNote}</Text> : null}
+              {current.returnPhotos?.length ? (
+                <View style={styles.returnPhotos}>
+                  {current.returnPhotos.map((photo) => (
+                    <Image
+                      key={photo.id}
+                      source={{ uri: `${API}/residents/${encodeURIComponent(current.residentId ?? "")}/packages/${encodeURIComponent(current.id)}/return-photos/${encodeURIComponent(photo.id)}`, headers: returnPhotoHeaders }}
+                      style={styles.returnPhoto}
+                      accessibilityLabel="Return evidence photo"
+                    />
+                  ))}
+                </View>
+              ) : null}
               {current.returnRequestedAt ? (
                 <Text style={styles.returnMeta}>
                   Requested {formatDisplayTimestamp(current.returnRequestedAt)}
@@ -465,6 +481,8 @@ const styles = StyleSheet.create({
   retry: { paddingVertical: 6, paddingHorizontal: 8 },
   retryText: { color: colors.primary, fontSize: 11, fontWeight: "700" },
   note: { color: colors.textMuted, fontSize: 11, lineHeight: 16, marginTop: 6 },
+  returnPhotos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  returnPhoto: { width: 82, height: 82, borderRadius: 9, backgroundColor: "#E7EBEF" },
   primaryAction: {
     marginHorizontal: 16,
     marginTop: 16,

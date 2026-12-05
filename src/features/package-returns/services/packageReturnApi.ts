@@ -1,9 +1,11 @@
 import type {
   PackageReturnReason,
   RequestPackageReturnResponse,
+  ReturnPhotoUpload,
   StaffPackageReturn,
 } from "@/features/package-returns/models/packageReturn.types";
 import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
+import * as FileSystem from "expo-file-system/legacy";
 
 function textOf(row: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -12,6 +14,27 @@ function textOf(row: Record<string, unknown>, ...keys: string[]): string {
     if (typeof value === "number" || typeof value === "boolean") return String(value);
   }
   return "";
+}
+
+/** Uploads one resident-selected photo using the return API's JSON/base64 contract. */
+export async function uploadReturnPhoto(returnId: string, photo: ReturnPhotoUpload): Promise<void> {
+  // The screen prepares the local file before submission, so this never
+  // compresses after the return request has reached the backend.
+  const base64 = await FileSystem.readAsStringAsync(photo.uri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  const response = await apiFetch(`${API}/returns/${encodeURIComponent(returnId)}/photos`, {
+    method: "POST",
+    headers: await authHeaders(),
+    body: JSON.stringify({
+      imageBase64: base64,
+      sortOrder: photo.sortOrder,
+    }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    throw new Error(textOf(body, "message", "Message") || `Unable to upload photo (${response.status}).`);
+  }
 }
 
 /** Request a resident return for a delivered package. */
@@ -37,7 +60,7 @@ export async function requestPackageReturn(
     );
   }
   return {
-    id: textOf(body, "id", "Id") || undefined,
+    id: textOf(body, "id", "Id", "returnId", "ReturnId") || undefined,
     packageId: textOf(body, "packageId", "PackageId") || packageId,
     status: textOf(body, "status", "Status") || "ReturnRequested",
     message: textOf(body, "message", "Message") || "Return request received.",

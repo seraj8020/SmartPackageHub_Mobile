@@ -15,6 +15,12 @@ const COMPRESS_STEPS: ReadonlyArray<{ maxWidth: number; quality: number }> = [
   { maxWidth: 1280, quality: 0.52 },
 ];
 
+const RETURN_PHOTO_COMPRESS_STEPS: ReadonlyArray<{ maxWidth: number; quality: number }> = [
+  { maxWidth: 1600, quality: 0.68 },
+  { maxWidth: 1440, quality: 0.60 },
+  { maxWidth: 1280, quality: 0.54 },
+];
+
 async function fileSizeBytes(uri: string): Promise<number | null> {
   try {
     const info = await FileSystem.getInfoAsync(uri);
@@ -23,6 +29,11 @@ async function fileSizeBytes(uri: string): Promise<number | null> {
   } catch {
     return null;
   }
+}
+
+export async function deleteTemporaryUploadFile(uri: string, isTemporary: boolean | undefined): Promise<void> {
+  if (!isTemporary) return;
+  await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
 }
 
 /**
@@ -73,4 +84,39 @@ export async function compressImageToBase64(
     encoding: FileSystem.EncodingType.Base64,
   });
   return { uri: readyUri, base64 };
+}
+
+/**
+ * Produces a bounded JPEG for resident return evidence before it reaches React
+ * state. Unlike the generic helper, it never falls back to a large original.
+ */
+export async function prepareReturnPhotoForUpload(
+  uri: string,
+  maxBytes: number = 900_000,
+): Promise<{ uri: string; isTemporaryUploadFile: boolean }> {
+  const source = uri.trim();
+  if (!source) throw new Error("The selected photo could not be read.");
+
+  let currentUri: string | null = null;
+  try {
+    for (const step of RETURN_PHOTO_COMPRESS_STEPS) {
+      const result = await manipulateAsync(
+        source,
+        [{ resize: { width: step.maxWidth } }],
+        { compress: step.quality, format: SaveFormat.JPEG },
+      );
+      if (currentUri && currentUri !== result.uri) {
+        await FileSystem.deleteAsync(currentUri, { idempotent: true }).catch(() => undefined);
+      }
+      currentUri = result.uri;
+      const size = await fileSizeBytes(currentUri);
+      if (size != null && size <= maxBytes) {
+        return { uri: currentUri, isTemporaryUploadFile: true };
+      }
+    }
+  } catch {
+    // Fall through to a clear user-facing validation error below.
+  }
+  if (currentUri) await FileSystem.deleteAsync(currentUri, { idempotent: true }).catch(() => undefined);
+  throw new Error("This photo is too large to prepare. Please choose a smaller photo and try again.");
 }

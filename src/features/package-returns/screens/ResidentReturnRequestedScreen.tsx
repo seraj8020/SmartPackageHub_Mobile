@@ -7,7 +7,7 @@ import { colors } from "@/shared/theme/colors";
 type Props = NativeStackScreenProps<ResidentStackParamList, "ReturnRequested">;
 
 export function ResidentReturnRequestedScreen({ navigation, route }: Props) {
-  const { packageLabel, reasonLabel, note } = route.params;
+  const { packageLabel, reasonLabel, note, photoCount, photoUploadError } = route.params;
   return (
     <View style={styles.root}>
       <View style={styles.content}>
@@ -23,6 +23,8 @@ export function ResidentReturnRequestedScreen({ navigation, route }: Props) {
           <Text style={[styles.label, styles.reasonLabel]}>Return reason</Text>
           <Text style={styles.value}>{reasonLabel}</Text>
           {note ? <><Text style={[styles.label, styles.reasonLabel]}>Note</Text><Text style={styles.note}>{note}</Text></> : null}
+          {photoCount ? <><Text style={[styles.label, styles.reasonLabel]}>Photos</Text><Text style={styles.note}>{photoCount} attached</Text></> : null}
+          {photoUploadError ? <Text style={styles.warning}>{photoUploadError}</Text> : null}
         </View>
 
         <Pressable onPress={() => navigation.navigate("History")} style={styles.button} accessibilityRole="button">
@@ -44,6 +46,7 @@ const styles = StyleSheet.create({
   value: { marginTop: 4, color: colors.text, fontSize: 14, fontWeight: "700" },
   reasonLabel: { marginTop: 15 },
   note: { marginTop: 4, color: colors.text, fontSize: 13, lineHeight: 18 },
+  warning: { marginTop: 14, color: "#92400E", fontSize: 12, lineHeight: 17 },
   button: { alignSelf: "stretch", minHeight: 48, marginTop: 20, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary },
   buttonText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
 });
