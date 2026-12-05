@@ -27,7 +27,7 @@ export function ResidentReturnRequestedScreen({ navigation, route }: Props) {
           {photoUploadError ? <Text style={styles.warning}>{photoUploadError}</Text> : null}
         </View>
 
-        <Pressable onPress={() => navigation.navigate("History")} style={styles.button} accessibilityRole="button">
+        <Pressable onPress={() => navigation.popTo("History")} style={styles.button} accessibilityRole="button">
           <Text style={styles.buttonText}>Back to history</Text>
         </Pressable>
       </View>

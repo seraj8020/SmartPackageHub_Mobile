@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   ActivityIndicator,
+  Dimensions,
   FlatList,
   Image,
+  Modal,
+  PanResponder,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { BlurView } from "expo-blur";
 import { useFocusEffect } from "@react-navigation/native";
 import { getStaffSession } from "@/features/authentication/services/sessionStorage";
 import type { StaffPackageReturn } from "@/features/package-returns/models/packageReturn.types";
@@ -26,6 +31,63 @@ import { API, authTokenHeader } from "@/shared/services/apiClient";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
 
+function touchDistance(touches: readonly { pageX: number; pageY: number }[]): number {
+  if (touches.length < 2) return 0;
+  const dx = touches[0].pageX - touches[1].pageX;
+  const dy = touches[0].pageY - touches[1].pageY;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function ZoomablePackagePhoto({ uri, headers }: { uri: string; headers: Record<string, string> }) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const scaleValue = useRef(1);
+  const initialScale = useRef(1);
+  const initialDistance = useRef(0);
+  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
+  const panResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: (event) => event.nativeEvent.touches.length > 1,
+    onMoveShouldSetPanResponder: (event) => event.nativeEvent.touches.length > 1,
+    onPanResponderGrant: (event) => {
+      initialDistance.current = touchDistance(event.nativeEvent.touches);
+      initialScale.current = scaleValue.current;
+    },
+    onPanResponderMove: (event) => {
+      const distance = touchDistance(event.nativeEvent.touches);
+      if (!initialDistance.current || !distance) return;
+      const nextScale = Math.max(1, Math.min(4, initialScale.current * distance / initialDistance.current));
+      scaleValue.current = nextScale;
+      scale.setValue(nextScale);
+    },
+    onPanResponderRelease: () => {
+      initialDistance.current = 0;
+    },
+    onPanResponderTerminationRequest: () => false,
+  }), [scale]);
+
+  const maxWidth = Math.max(1, Math.min(520, Dimensions.get("window").width - 32));
+  const maxHeight = Math.max(1, Dimensions.get("window").height - 150);
+  const fit = imageSize
+    ? Math.min(maxWidth / imageSize.width, maxHeight / imageSize.height, 1)
+    : 1;
+  const width = imageSize ? imageSize.width * fit : maxWidth;
+  const height = imageSize ? imageSize.height * fit : maxHeight;
+
+  return (
+    <View {...panResponder.panHandlers} style={[styles.zoomPhotoFrame, { width, height }]}>
+      <Animated.Image
+        source={{ uri, headers }}
+        style={[styles.zoomPhoto, { transform: [{ scale }] }]}
+        resizeMode="contain"
+        onLoad={({ nativeEvent }) => setImageSize({
+          width: nativeEvent.source.width,
+          height: nativeEvent.source.height,
+        })}
+        accessibilityLabel="Zoomable package return photo"
+      />
+    </View>
+  );
+}
+
 function statusOf(request: StaffPackageReturn): string {
   return request.status.replace(/^Return/, "").replace(/([a-z])([A-Z])/g, "$1 $2") || "Requested";
 }
@@ -37,7 +99,10 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<StaffPackageReturn | null>(null);
+  const [shelfTarget, setShelfTarget] = useState<StaffPackageReturn | null>(null);
+  const [zoomedPhotoId, setZoomedPhotoId] = useState<string | null>(null);
   const [photoHeaders, setPhotoHeaders] = useState<Record<string, string>>({});
+  const [loadedPhotos, setLoadedPhotos] = useState<Record<string, boolean>>({});
   const [failedPhotos, setFailedPhotos] = useState<Record<string, boolean>>({});
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -45,21 +110,30 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
   const [selectedShelfRow, setSelectedShelfRow] = useState("");
   const shelfPicker = useShelfPicker(societyId, "return");
   const availableShelves = shelfPicker.visible.filter((option) => !option.isFull);
+  const zoomedPhoto = selected?.photos.find((photo) => photo.id === zoomedPhotoId);
+  const viewablePhotos = selected?.photos.filter((photo) => loadedPhotos[photo.id] && !failedPhotos[photo.id]) ?? [];
+  const zoomedPhotoIndex = viewablePhotos.findIndex((photo) => photo.id === zoomedPhotoId);
+
+  function changeZoomedPhoto(direction: -1 | 1) {
+    if (zoomedPhotoIndex < 0 || viewablePhotos.length < 2) return;
+    const nextIndex = (zoomedPhotoIndex + direction + viewablePhotos.length) % viewablePhotos.length;
+    setZoomedPhotoId(viewablePhotos[nextIndex].id);
+  }
 
   useEffect(() => {
     void authTokenHeader().then(setPhotoHeaders).catch(() => setPhotoHeaders({}));
   }, []);
 
   useEffect(() => {
-    if (!selected || shelfPicker.loading) return;
+    if (!shelfTarget || shelfPicker.loading) return;
     const current = availableShelves.find((option) => option.code === selectedShelfCode);
     const next = current ?? availableShelves[0];
     setSelectedShelfCode(next?.code ?? "");
     setSelectedShelfRow(next?.row ?? shelfPicker.rows[0] ?? "");
-  }, [selected?.id, shelfPicker.loading, shelfPicker.visible, shelfPicker.rows, selectedShelfCode]);
+  }, [shelfTarget?.id, shelfPicker.loading, shelfPicker.visible, shelfPicker.rows, selectedShelfCode]);
 
-  async function receiveAndShelveSelected() {
-    if (!selected || actionBusy) return;
+  async function assignShelf(request: StaffPackageReturn) {
+    if (request.status !== "ReturnReceived" || actionBusy) return;
     if (!availableShelves.some((option) => option.code === selectedShelfCode)) {
       setActionError("Select an available return shelf for this resident's tower and storage type.");
       return;
@@ -67,30 +141,62 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
     setActionBusy(true);
     setActionError(null);
     try {
-      if (selected.status === "ReturnRequested") {
-        await markPackageReturnReceived(selected.id);
-      }
-      const result = await assignPackageReturnShelf(selected.id, selectedShelfCode);
+      const result = await assignPackageReturnShelf(request.id, selectedShelfCode);
       const updated: StaffPackageReturn = {
-        ...selected,
+        ...request,
         status: "ReturnShelved",
         shelfCode: result.shelfCode || selectedShelfCode,
       };
       shelfPicker.markAssigned(selectedShelfCode);
       shelfPicker.reload();
-      setSelected(updated);
       setReturns((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setShelfTarget(null);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Unable to assign a return shelf.";
       setActionError(message);
       try {
         const fresh = await getSocietyPackageReturns(societyId);
         setReturns(fresh);
-        setSelected(fresh.find((item) => item.id === selected.id) ?? selected);
+        setShelfTarget(fresh.find((item) => item.id === request.id) ?? request);
       } catch { /* Keep the action error visible. */ }
     } finally {
       setActionBusy(false);
     }
+  }
+
+  async function markReceived(request: StaffPackageReturn) {
+    if (request.status !== "ReturnRequested" || actionBusy) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      await markPackageReturnReceived(request.id);
+      const updated = { ...request, status: "ReturnReceived" };
+      setReturns((current) => current.map((item) => item.id === updated.id ? updated : item));
+        setSelected((current) => current?.id === updated.id ? updated : current);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Unable to mark this return as received.";
+      setActionError(message);
+      try {
+        const fresh = await getSocietyPackageReturns(societyId);
+        setReturns(fresh);
+        setSelected((current) => current ? fresh.find((item) => item.id === current.id) ?? current : current);
+      } catch { /* Keep the action error visible. */ }
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  function openShelfAssignment(request: StaffPackageReturn) {
+    if (shelfTarget?.id === request.id) {
+      setShelfTarget(null);
+      return;
+    }
+    setSelectedShelfCode("");
+    setActionError(null);
+    shelfPicker.preferTower(request.towerWing);
+    shelfPicker.preferStorage(request.isColdStorage);
+    shelfPicker.reload();
+    setShelfTarget(request);
   }
 
   const load = useCallback(async (id: string) => {
@@ -136,7 +242,7 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
     return (
       <View style={styles.root}>
         <View style={styles.header}>
-          <Pressable onPress={() => setSelected(null)} style={styles.back} accessibilityRole="button" accessibilityLabel="Back to returns">
+          <Pressable onPress={() => { setSelected(null); setShelfTarget(null); }} style={styles.back} accessibilityRole="button" accessibilityLabel="Back to returns">
             <Ionicons name="arrow-back" size={19} color="#fff" />
             <Text style={styles.backText}>Return packages</Text>
           </Pressable>
@@ -155,7 +261,7 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
             <Text style={styles.reason}>{formatPackageReturnReason(selected.reason)}</Text>
             {selected.note ? <Text style={styles.note}>{selected.note}</Text> : null}
           </View>
-          <Text style={styles.sectionLabel}>RESIDENT PHOTOS</Text>
+          <Text style={styles.sectionLabel}>PACKAGE PHOTOS</Text>
           {selected.photos.length > 0 ? (
             <View style={styles.photos}>
               {selected.photos.map((photo) => (
@@ -170,78 +276,77 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
                       }}
                       style={styles.photo}
                       resizeMode="cover"
-                      onError={() => setFailedPhotos((previous) => ({ ...previous, [photo.id]: true }))}
-                      accessibilityLabel="Resident return photo"
+                      onLoad={() => setLoadedPhotos((previous) => ({ ...previous, [photo.id]: true }))}
+                      onError={() => {
+                        setLoadedPhotos((previous) => ({ ...previous, [photo.id]: false }));
+                        setFailedPhotos((previous) => ({ ...previous, [photo.id]: true }));
+                      }}
+                      accessibilityLabel="Package return photo"
                     />
                   )}
+                  {loadedPhotos[photo.id] && !failedPhotos[photo.id] ? (
+                    <Pressable
+                      style={styles.photoTapTarget}
+                      onPress={() => setZoomedPhotoId(photo.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Open package photo"
+                    />
+                  ) : null}
                 </View>
               ))}
             </View>
           ) : (
-            <Text style={styles.noPhotos}>No resident photos attached.</Text>
+            <Text style={styles.noPhotos}>No package photos attached.</Text>
           )}
+          <Modal
+            visible={Boolean(zoomedPhoto)}
+            transparent
+            animationType="fade"
+            statusBarTranslucent
+            onRequestClose={() => setZoomedPhotoId(null)}
+          >
+            <View style={styles.photoViewerRoot}>
+              <BlurView intensity={85} tint="dark" style={StyleSheet.absoluteFill} />
+              <Pressable style={StyleSheet.absoluteFill} onPress={() => setZoomedPhotoId(null)} accessibilityLabel="Close package photo" />
+              <View pointerEvents="box-none" style={styles.photoViewerOverlay}>
+                <Pressable style={styles.photoViewerClose} onPress={() => setZoomedPhotoId(null)} accessibilityRole="button" accessibilityLabel="Close photo viewer">
+                  <Ionicons name="close" size={27} color="#fff" />
+                </Pressable>
+                {zoomedPhoto && (
+                  <ZoomablePackagePhoto
+                    key={zoomedPhoto.id}
+                    uri={`${API}/residents/${encodeURIComponent(selected.residentId)}/packages/${encodeURIComponent(selected.packageId)}/return-photos/${encodeURIComponent(zoomedPhoto.id)}`}
+                    headers={photoHeaders}
+                  />
+                )}
+                {viewablePhotos.length > 1 ? (
+                  <>
+                    <Pressable
+                      style={[styles.photoViewerArrow, styles.photoViewerArrowLeft]}
+                      onPress={() => changeZoomedPhoto(-1)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Previous package photo"
+                    >
+                      <Ionicons name="chevron-back" size={30} color="#fff" />
+                    </Pressable>
+                    <Pressable
+                      style={[styles.photoViewerArrow, styles.photoViewerArrowRight]}
+                      onPress={() => changeZoomedPhoto(1)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Next package photo"
+                    >
+                      <Ionicons name="chevron-forward" size={30} color="#fff" />
+                    </Pressable>
+                  </>
+                ) : null}
+                <Text pointerEvents="none" style={styles.photoViewerHint}>Pinch to zoom · Tap outside to close</Text>
+              </View>
+            </View>
+          </Modal>
           <Text style={styles.sectionLabel}>HUB INTAKE DAMAGE (IF ANY)</Text>
           <View style={styles.detailCard}>
             <Text style={styles.reason}>{selected.hubIntakeDamageNote || (selected.hasHubIntakeDamage ? "Damage reported at intake" : "None for this package")}</Text>
           </View>
-          {selected.status !== "ReturnShelved" ? (
-            <View style={styles.shelfPicker}>
-              <Text style={styles.sectionLabel}>ASSIGN RETURN SHELF</Text>
-              {shelfPicker.loading ? (
-                <ActivityIndicator color={colors.primary} style={styles.shelfLoading} />
-              ) : shelfPicker.error ? (
-                <View style={styles.shelfMessage}>
-                  <Text style={styles.errorInline}>{shelfPicker.error}</Text>
-                  <Pressable onPress={shelfPicker.reload}>
-                    <Text style={styles.shelfRetry}>Retry</Text>
-                  </Pressable>
-                </View>
-              ) : shelfPicker.visible.length === 0 ? (
-                <Text style={styles.shelfEmpty}>
-                  {shelfPicker.options.length === 0
-                    ? "No return shelves configured. Ask admin to add shelves with purpose Return (same coding as intake)."
-                    : shelfPicker.storageFilter === "cold"
-                    ? "No available cold return shelves for this society."
-                    : selected.towerWing
-                      ? `No available return shelves for tower ${selected.towerWing}.`
-                      : "No available ambient return shelves configured for this society."}
-                </Text>
-              ) : (
-                <ShelfAssignmentForm
-                  title="Return shelf"
-                  shelf={selectedShelfCode}
-                  row={selectedShelfRow}
-                  suggested=""
-                  storageFilter={shelfPicker.storageFilter}
-                  rows={shelfPicker.rows}
-                  options={shelfPicker.visible}
-                  loading={false}
-                  loadError={null}
-                  onStorageFilterChange={shelfPicker.setStorageFilter}
-                  onRowChange={setSelectedShelfRow}
-                  onShelfChange={(code) => { setSelectedShelfCode(code); setActionError(null); }}
-                  onRetryLoad={shelfPicker.reload}
-                />
-              )}
-            </View>
-          ) : null}
-          {selected.status === "ReturnRequested" || selected.status === "ReturnReceived" ? (
-            <View style={styles.actionArea}>
-              {actionError ? <Text style={styles.errorInline}>{actionError}</Text> : null}
-              <Pressable
-                onPress={() => void receiveAndShelveSelected()}
-                disabled={actionBusy || shelfPicker.loading || !selectedShelfCode}
-                style={[styles.assignButton, (actionBusy || shelfPicker.loading || !selectedShelfCode) && styles.assignButtonDisabled]}
-                accessibilityRole="button"
-              >
-                {actionBusy ? <ActivityIndicator color="#fff" /> : (
-                  <Text style={styles.assignButtonText}>
-                    {selected.status === "ReturnRequested" ? "Receive & assign shelf" : "Assign return shelf"}
-                  </Text>
-                )}
-              </Pressable>
-            </View>
-          ) : null}
         </ScrollView>
       </View>
     );
@@ -275,11 +380,14 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
           contentContainerStyle={styles.list}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(societyId); }} />}
           ListHeaderComponent={
-            <View style={styles.listHeader}>
-              <Text style={embedded ? styles.embeddedCount : styles.eyebrow}>
-                {embedded ? `Return packages (${returns.length})` : "STAFF RETURNS QUEUE"}
-              </Text>
-              {!embedded ? <Text style={styles.count}>{returns.length} open</Text> : null}
+            <View>
+              <View style={styles.listHeader}>
+                <Text style={embedded ? styles.embeddedCount : styles.eyebrow}>
+                  {embedded ? `Return packages (${returns.length})` : "STAFF RETURNS QUEUE"}
+                </Text>
+                {!embedded ? <Text style={styles.count}>{returns.length} open</Text> : null}
+              </View>
+              {actionError ? <Text style={styles.errorInline}>{actionError}</Text> : null}
             </View>
           }
           ListEmptyComponent={
@@ -291,30 +399,94 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
             </View>
           }
           renderItem={({ item }) => (
-            <Pressable style={styles.card} onPress={() => {
-              shelfPicker.preferTower(item.towerWing);
-              shelfPicker.preferStorage(item.isColdStorage);
-              shelfPicker.reload();
-              setSelectedShelfCode("");
-              setActionError(null);
-              setSelected(item);
-            }} accessibilityRole="button" accessibilityLabel={`View return request for ${item.residentName || "resident"}`}>
-              <View style={styles.cardHead}>
-                <View style={styles.residentBlock}>
-                <Text style={styles.resident} numberOfLines={1}>{item.residentName || "Resident"}{item.unit ? ` · ${item.unit}` : ""}</Text>
-                  <Text style={styles.packageLine} numberOfLines={1}>{item.pkgNumber || item.packageId} · {item.courierPartner || "Courier"}</Text>
+            <View style={styles.card}>
+              <Pressable style={styles.cardDetails} onPress={() => {
+                setShelfTarget(null);
+                setActionError(null);
+                setSelected(item);
+              }} accessibilityRole="button" accessibilityLabel={`View return request for ${item.residentName || "resident"}`}>
+                <View style={styles.cardHead}>
+                  <View style={styles.residentBlock}>
+                    <Text style={styles.resident} numberOfLines={1}>{item.residentName || "Resident"}{item.unit ? ` · ${item.unit}` : ""}</Text>
+                    <Text style={styles.packageLine} numberOfLines={1}>{item.pkgNumber || item.packageId} · {item.courierPartner || "Courier"}</Text>
+                  </View>
+                  <View style={styles.cardStatusColumn}>
+                    <Text style={styles.statusBadge}>{statusOf(item)}</Text>
+                    {item.shelfCode ? <Text style={styles.shelfChip}>Shelf {item.shelfCode}</Text> : null}
+                  </View>
                 </View>
-                <View style={styles.cardStatusColumn}>
-                  <Text style={styles.statusBadge}>{statusOf(item)}</Text>
-                  {item.shelfCode ? <Text style={styles.shelfChip}>Shelf {item.shelfCode}</Text> : null}
+                <Text style={styles.reasonLine} numberOfLines={1}>{formatPackageReturnReason(item.reason)}</Text>
+                <View style={styles.cardFoot}>
+                  <Text style={styles.requested}>{item.requestedAtUtc ? `Requested ${formatDisplayTimestamp(item.requestedAtUtc)}` : "Request time unavailable"}</Text>
+                  <View style={styles.detailsCue}>
+                    <Text style={styles.detailsCueText}>View details</Text>
+                    <Ionicons name="chevron-forward" size={15} color="#718096" />
+                  </View>
                 </View>
-              </View>
-              <Text style={styles.reasonLine} numberOfLines={1}>{formatPackageReturnReason(item.reason)}</Text>
-              <View style={styles.cardFoot}>
-                <Text style={styles.requested}>{item.requestedAtUtc ? `Requested ${formatDisplayTimestamp(item.requestedAtUtc)}` : "Request time unavailable"}</Text>
-                <Ionicons name="chevron-forward" size={17} color="#9CA3AF" />
-              </View>
-            </Pressable>
+              </Pressable>
+              {item.status === "ReturnRequested" || item.status === "ReturnReceived" ? (
+                <View style={styles.cardActions}>
+                  {item.status === "ReturnRequested" ? (
+                  <Pressable style={styles.receiveButton} onPress={() => void markReceived(item)} disabled={actionBusy} accessibilityRole="button" accessibilityLabel={`Mark ${item.residentName || "resident"}'s return received`}>
+                    <Text style={styles.receiveButtonText}>Mark received</Text>
+                  </Pressable>
+                  ) : (
+                    <Pressable style={styles.receiveButton} onPress={() => openShelfAssignment(item)} disabled={actionBusy} accessibilityRole="button" accessibilityLabel={`Choose a shelf for ${item.residentName || "resident"}'s return`}>
+                      <Text style={styles.receiveButtonText}>{shelfTarget?.id === item.id ? "Hide shelf picker" : "Assign shelf"}</Text>
+                    </Pressable>
+                  )}
+                </View>
+              ) : null}
+              {shelfTarget?.id === item.id ? (
+                <View style={styles.inlineShelfPicker}>
+                  {shelfPicker.loading ? (
+                    <ActivityIndicator color={colors.primary} style={styles.shelfLoading} />
+                  ) : shelfPicker.error ? (
+                    <View style={styles.shelfMessage}>
+                      <Text style={styles.errorInline}>{shelfPicker.error}</Text>
+                      <Pressable onPress={shelfPicker.reload}><Text style={styles.shelfRetry}>Retry</Text></Pressable>
+                    </View>
+                  ) : shelfPicker.visible.length === 0 ? (
+                    <Text style={styles.shelfEmpty}>
+                      {shelfPicker.options.length === 0
+                        ? "No return shelves configured. Ask admin to add shelves with purpose Return."
+                        : shelfPicker.storageFilter === "cold"
+                          ? "No available cold return shelves for this society."
+                          : item.towerWing
+                            ? `No available return shelves for tower ${item.towerWing}.`
+                            : "No available ambient return shelves configured for this society."}
+                    </Text>
+                  ) : (
+                    <>
+                      <ShelfAssignmentForm
+                        title="Return shelf"
+                        shelf={selectedShelfCode}
+                        row={selectedShelfRow}
+                        suggested=""
+                        storageFilter={shelfPicker.storageFilter}
+                        rows={shelfPicker.rows}
+                        options={shelfPicker.visible}
+                        loading={false}
+                        loadError={null}
+                        onStorageFilterChange={shelfPicker.setStorageFilter}
+                        onRowChange={setSelectedShelfRow}
+                        onShelfChange={(code) => { setSelectedShelfCode(code); setActionError(null); }}
+                        onRetryLoad={shelfPicker.reload}
+                      />
+                      <Pressable
+                        style={[styles.receiveButton, styles.assignShelfButton, (actionBusy || !selectedShelfCode) && styles.assignButtonDisabled]}
+                        onPress={() => void assignShelf(item)}
+                        disabled={actionBusy || !selectedShelfCode}
+                        accessibilityRole="button"
+                      >
+                        {actionBusy ? <ActivityIndicator color="#fff" /> : <Text style={styles.receiveButtonText}>Confirm shelf assignment</Text>}
+                      </Pressable>
+                    </>
+                  )}
+                  {actionError ? <Text style={styles.errorInline}>{actionError}</Text> : null}
+                </View>
+              ) : null}
+            </View>
           )}
         />
       )}
@@ -342,6 +514,13 @@ const styles = StyleSheet.create({
   shelfChip: { color: colors.primary, backgroundColor: "#E0F2FE", borderColor: "#BAE6FD", borderWidth: 1, borderRadius: 12, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 3, fontSize: 9, fontWeight: "800" },
   reasonLine: { color: "#526174", fontSize: 11, marginTop: 9 },
   cardFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 },
+  detailsCue: { flexDirection: "row", alignItems: "center", gap: 2 },
+  detailsCueText: { color: colors.primary, fontSize: 10, fontWeight: "800" },
+  cardActions: { flexDirection: "row", gap: 8, marginTop: 10 },
+  receiveButton: { flex: 1, minHeight: 44, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
+  inlineShelfPicker: { marginTop: 12, borderTopWidth: 1, borderTopColor: "#E1E6EC", paddingTop: 12 },
+  assignShelfButton: { marginTop: 10 },
+  receiveButtonText: { color: "#fff", fontSize: 13, fontWeight: "800" },
   requested: { color: "#718096", fontSize: 10 },
   stateBox: { alignItems: "center", justifyContent: "center", paddingHorizontal: 28, paddingVertical: 44 },
   stateTitle: { marginTop: 9, fontSize: 14, fontWeight: "800", color: "#4B5563" },
@@ -353,26 +532,31 @@ const styles = StyleSheet.create({
   backText: { color: "rgba(255,255,255,0.85)", fontSize: 12 },
   detailCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: "#E1E6EC", borderRadius: 14, padding: 14, marginHorizontal: 14, marginTop: 14 },
   statusLocation: { alignItems: "flex-end", gap: 4 },
-  shelfPicker: { marginTop: 18, paddingHorizontal: 14 },
   shelfLoading: { marginTop: 18 },
   shelfMessage: { marginTop: 10 },
   shelfRetry: { color: colors.primary, fontWeight: "800", fontSize: 12, marginTop: 8 },
   shelfEmpty: { color: "#718096", fontSize: 12, marginTop: 10 },
-  actionArea: { marginHorizontal: 14, marginTop: 14 },
-  assignButton: { minHeight: 46, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary, paddingHorizontal: 16 },
   assignButtonDisabled: { opacity: 0.65 },
-  assignButtonText: { color: "#fff", fontSize: 13, fontWeight: "800" },
   detailTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   sectionTitle: { fontSize: 14, color: colors.primary, fontWeight: "800" },
   reason: { color: "#65758B", fontSize: 12, marginTop: 10 },
   note: { color: "#65758B", fontSize: 12, marginTop: 8 },
   sectionLabel: { color: colors.primary, fontWeight: "900", fontSize: 10, letterSpacing: 1, marginTop: 19, marginHorizontal: 18 },
-  detailMeta: { color: "#718096", fontSize: 11, marginTop: 8 },
   listHeader: { paddingBottom: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   embeddedCount: { fontSize: 11, fontWeight: "800", color: colors.primary },
   photos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginHorizontal: 14, marginTop: 10 },
-  photoFrame: { width: 86, height: 86, borderRadius: 10, overflow: "hidden", backgroundColor: "#E8EDF2" },
+  photoFrame: { width: 86, height: 86, borderRadius: 10, overflow: "hidden", backgroundColor: "#E8EDF2", position: "relative" },
+  photoTapTarget: { ...StyleSheet.absoluteFillObject },
   photo: { width: "100%", height: "100%" },
+  photoViewerRoot: { flex: 1, backgroundColor: "rgba(0,0,0,0.28)" },
+  photoViewerOverlay: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
+  photoViewerClose: { position: "absolute", zIndex: 2, top: 38, right: 18, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(30,30,30,0.72)" },
+  photoViewerArrow: { position: "absolute", zIndex: 2, top: "50%", width: 48, height: 48, marginTop: -24, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(30,30,30,0.72)" },
+  photoViewerArrowLeft: { left: 14 },
+  photoViewerArrowRight: { right: 14 },
+  photoViewerHint: { position: "absolute", bottom: 28, color: "#fff", backgroundColor: "rgba(30,30,30,0.72)", overflow: "hidden", borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, fontSize: 12 },
+  zoomPhotoFrame: { alignItems: "center", justifyContent: "center", overflow: "visible" },
+  zoomPhoto: { width: "100%", height: "100%" },
   photoFallback: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#E8EDF2" },
   photoFallbackText: { color: "#64748B", fontSize: 10, fontWeight: "800" },
   noPhotos: { color: "#718096", fontSize: 11, marginHorizontal: 18, marginTop: 8 },

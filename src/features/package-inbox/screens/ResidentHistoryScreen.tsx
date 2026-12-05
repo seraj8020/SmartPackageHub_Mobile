@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { RequestReturnPanel } from "@/features/package-returns/components/RequestReturnPanel";
 import { getReturnRequestEligibility } from "@/features/package-returns/utils/residentReturnEligibility";
-import { formatPackageReturnReason } from "@/features/package-returns/utils/returnReasonLabels";
+import { formatPackageReturnReason, formatPackageReturnStatus } from "@/features/package-returns/utils/returnReasonLabels";
 import {
   getResidentHistory,
   type HistoryItem,
@@ -250,6 +250,8 @@ export function ResidentHistoryScreen() {
               deliveredAt: item.collectedAt,
               fromDeliveryHistory: true,
             });
+            const returnStatus = item.returnStatus ||
+              (/^Return(Requested|Received|Shelved)$/i.test(item.packageStatus ?? "") ? item.packageStatus : undefined);
             return (
               <View key={item.id || `${item.pkgNumber ?? "package"}-${index}`} style={styles.card}>
                 <View
@@ -262,7 +264,14 @@ export function ResidentHistoryScreen() {
                   />
                 </View>
                 <View style={styles.cardContent}>
-                  <Text style={styles.courier}>{item.courier}</Text>
+                  <View style={styles.cardTopRow}>
+                    <Text style={styles.courier}>{item.courier}</Text>
+                    {returnStatus ? (
+                      <Text style={styles.returnStatusBadge}>{formatPackageReturnStatus(returnStatus)}</Text>
+                    ) : (
+                      <Text style={styles.deliveredStatusBadge}>Delivered</Text>
+                    )}
+                  </View>
                   {item.category ? (
                     <Text style={styles.category} numberOfLines={1}>
                       {item.category}
@@ -283,11 +292,9 @@ export function ResidentHistoryScreen() {
                       ? ` · ${item.methodOfDelivery || item.method}`
                       : ""}
                   </Text>
-                  {eligibility.alreadyRequested && item.returnReason ? (
+                  {eligibility.alreadyRequested ? (
                     <View style={styles.returnSummary}>
-                      <Text style={styles.returnReason}>
-                        {formatPackageReturnReason(item.returnReason)}
-                      </Text>
+                      {item.returnReason ? <Text style={styles.returnReason}>{formatPackageReturnReason(item.returnReason)}</Text> : null}
                       {item.returnNote ? (
                         <Text style={styles.returnNote} numberOfLines={2}>
                           {item.returnNote}
@@ -404,6 +411,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ECFDF5",
   },
   cardContent: { flex: 1, minWidth: 0 },
+  cardTopRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 },
   courier: {
     alignSelf: "flex-start",
     color: "#B45309",
@@ -414,6 +422,32 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     overflow: "hidden",
     backgroundColor: "#FEF3C7",
+  },
+  returnStatusBadge: {
+    flexShrink: 0,
+    color: "#9F1239",
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 9,
+    fontWeight: "800",
+    overflow: "hidden",
+  },
+  deliveredStatusBadge: {
+    flexShrink: 0,
+    color: "#047857",
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 9,
+    fontWeight: "800",
+    overflow: "hidden",
   },
   category: { marginTop: 6, color: "#4B5563", fontSize: 13, fontWeight: "600" },
   packageNumber: {

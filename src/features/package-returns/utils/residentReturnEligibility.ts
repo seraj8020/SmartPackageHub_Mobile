@@ -11,7 +11,9 @@ function normalizeStatus(value?: string | null): string {
 }
 
 export function isReturnRequestedStatus(...statuses: Array<string | null | undefined>): boolean {
-  return statuses.some((status) => normalizeStatus(status) === "returnrequested");
+  return statuses.some((status) =>
+    ["returnrequested", "returnreceived", "returnshelved"].includes(normalizeStatus(status)),
+  );
 }
 
 export function isDeliveredLifecycleStatus(status?: string | null): boolean {
