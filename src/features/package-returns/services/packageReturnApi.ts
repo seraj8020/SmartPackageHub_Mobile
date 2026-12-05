@@ -5,7 +5,7 @@ import type {
   StaffPackageReturn,
 } from "@/features/package-returns/models/packageReturn.types";
 import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
-import { compressImageToBase64 } from "@/shared/utils/compressImageForUpload";
+import * as FileSystem from "expo-file-system/legacy";
 
 function textOf(row: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
@@ -18,7 +18,11 @@ function textOf(row: Record<string, unknown>, ...keys: string[]): string {
 
 /** Uploads one resident-selected photo using the return API's JSON/base64 contract. */
 export async function uploadReturnPhoto(returnId: string, photo: ReturnPhotoUpload): Promise<void> {
-  const { base64 } = await compressImageToBase64(photo.uri);
+  // The screen prepares the local file before submission, so this never
+  // compresses after the return request has reached the backend.
+  const base64 = await FileSystem.readAsStringAsync(photo.uri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
   const response = await apiFetch(`${API}/returns/${encodeURIComponent(returnId)}/photos`, {
     method: "POST",
     headers: await authHeaders(),

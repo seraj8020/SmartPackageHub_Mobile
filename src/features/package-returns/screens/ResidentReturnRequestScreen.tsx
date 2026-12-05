@@ -4,6 +4,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -32,6 +33,7 @@ type Props = NativeStackScreenProps<ResidentStackParamList, "ReturnRequest">;
 const MAX_OTHER_NOTE_LENGTH = 240;
 const MAX_PHOTOS = 3;
 const reasons = PACKAGE_RETURN_REASON_OPTIONS;
+type PendingPhoto = { id: string; uri: string };
 
 export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   const { packageId, packageLabel } = route.params;
@@ -40,6 +42,8 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [photos, setPhotos] = useState<ReturnPhotoUpload[]>([]);
+  const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
+  const [expandedPhotoUri, setExpandedPhotoUri] = useState<string | null>(null);
   const [returnId, setReturnId] = useState<string | null>(null);
   const [failedPhotos, setFailedPhotos] = useState<ReturnPhotoUpload[]>([]);
   const [pickingPhotos, setPickingPhotos] = useState(false);
@@ -47,6 +51,8 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
 
   const selectedLabel = reasons.find((option) => option.value === reason)?.label ?? "";
   const noteIsRequired = reason === "Other";
+  const isPreparingPhotos = pendingPhotos.length > 0;
+  const photoCount = photos.length + pendingPhotos.length;
 
   function selectReason(next: PackageReturnReason) {
     setReason(next);
@@ -70,32 +76,31 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   }, [note, packageId, packageLabel, photos, reason]);
 
   const addAssets = useCallback(async (assets: ImagePicker.ImagePickerAsset[]) => {
-    const remaining = MAX_PHOTOS - photos.length;
-    const prepared: ReturnPhotoUpload[] = [];
+    const remaining = MAX_PHOTOS - photos.length - pendingPhotos.length;
+    const selected = assets.slice(0, remaining);
+    const pending = selected.map((asset, index) => ({ id: `${asset.uri}-${Date.now()}-${index}`, uri: asset.uri }));
+    setPendingPhotos((current) => [...current, ...pending]);
     let preparationError: string | null = null;
-    for (const asset of assets.slice(0, remaining)) {
+    for (let index = 0; index < selected.length; index += 1) {
+      const asset = selected[index];
+      const pendingPhoto = pending[index];
       try {
         const output = await prepareReturnPhotoForUpload(asset.uri);
-        prepared.push({
-          uri: output.uri,
-          sortOrder: 0,
-          fileName: asset.fileName,
-          mimeType: "image/jpeg",
-          isTemporaryUploadFile: output.isTemporaryUploadFile,
+        setPhotos((current) => {
+          const next = [...current, { uri: output.uri, sortOrder: 0, fileName: asset.fileName, mimeType: "image/jpeg", isTemporaryUploadFile: output.isTemporaryUploadFile }]
+            .slice(0, MAX_PHOTOS)
+            .map((photo, photoIndex) => ({ ...photo, sortOrder: photoIndex }));
+          void saveDraft({ photos: next });
+          return next;
         });
       } catch (cause) {
         preparationError = cause instanceof Error ? cause.message : "Could not prepare the selected photo.";
+      } finally {
+        setPendingPhotos((current) => current.filter((photo) => photo.id !== pendingPhoto.id));
       }
     }
-    if (prepared.length) {
-      setPhotos((current) => {
-        const next = [...current, ...prepared].slice(0, MAX_PHOTOS).map((photo, index) => ({ ...photo, sortOrder: index }));
-        void saveDraft({ photos: next });
-        return next;
-      });
-    }
     setError(preparationError);
-  }, [photos.length, saveDraft]);
+  }, [pendingPhotos.length, photos.length, saveDraft]);
 
   const handlePickerResult = useCallback((result: ImagePicker.ImagePickerResult | ImagePicker.ImagePickerErrorResult) => {
     if ("canceled" in result) {
@@ -141,7 +146,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   }, [draftLoaded, note, photos, reason, saveDraft]);
 
   async function choosePhotos() {
-    if (photos.length >= MAX_PHOTOS || pickingPhotos) return;
+    if (photoCount >= MAX_PHOTOS || pickingPhotos || isPreparingPhotos) return;
     Alert.alert("Add return photos", "Choose where to add a photo from.", [
       { text: "Camera", onPress: () => void takePhoto() },
       { text: "Photo library", onPress: () => void pickPhotos() },
@@ -185,7 +190,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
       handlePickerResult(await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsMultipleSelection: true,
-        selectionLimit: MAX_PHOTOS - photos.length,
+        selectionLimit: MAX_PHOTOS - photoCount,
         quality: 0.6,
       }));
     } catch {
@@ -260,6 +265,10 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
       setError(`Keep the note to ${MAX_OTHER_NOTE_LENGTH} characters or fewer.`);
       return;
     }
+    if (isPreparingPhotos) {
+      setError("Please wait for your photos to finish preparing.");
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -331,18 +340,29 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
         />
         <View style={styles.photoHeader}>
           <Text style={styles.sectionTitle}>Photos (optional, max {MAX_PHOTOS})</Text>
-          <Text style={styles.counter}>{photos.length}/{MAX_PHOTOS}</Text>
+          <Text style={styles.counter}>{photoCount}/{MAX_PHOTOS}</Text>
         </View>
         <View style={styles.photoList}>
           {photos.map((photo, index) => (
             <View key={photo.uri} style={styles.photoTile}>
-              <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
+              <Pressable onPress={() => setExpandedPhotoUri(photo.uri)} style={styles.photoPreviewButton} accessibilityRole="button" accessibilityLabel={`View photo ${index + 1} full screen`}>
+                <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
+              </Pressable>
               <Pressable onPress={() => removePhoto(index)} style={styles.removePhoto} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}>
                 <Text style={styles.removePhotoText}>×</Text>
               </Pressable>
             </View>
           ))}
-          {photos.length < MAX_PHOTOS ? <Pressable disabled={pickingPhotos} onPress={() => void choosePhotos()} style={[styles.addPhoto, pickingPhotos && styles.addPhotoDisabled]} accessibilityRole="button" accessibilityLabel="Add return photo"><Text style={styles.addPhotoText}>{pickingPhotos ? "Opening…" : "+ Add"}</Text></Pressable> : null}
+          {pendingPhotos.map((photo, index) => (
+            <View key={photo.id} style={styles.photoTile} accessibilityLabel={`Photo ${photos.length + index + 1} is being prepared`}>
+              <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
+              <View style={styles.photoPreparingOverlay} pointerEvents="none">
+                <ActivityIndicator size="small" color="#FFFFFF" />
+                <Text style={styles.photoPreparingText}>Preparing</Text>
+              </View>
+            </View>
+          ))}
+          {photoCount < MAX_PHOTOS ? <Pressable disabled={pickingPhotos || isPreparingPhotos} onPress={() => void choosePhotos()} style={[styles.addPhoto, (pickingPhotos || isPreparingPhotos) && styles.addPhotoDisabled]} accessibilityRole="button" accessibilityLabel="Add return photo"><Text style={styles.addPhotoText}>{pickingPhotos ? "Opening…" : isPreparingPhotos ? "Preparing…" : "+ Add"}</Text></Pressable> : null}
         </View>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
@@ -351,14 +371,23 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
           <Pressable disabled={submitting} onPress={() => finish("Some photos could not be uploaded.", photos.length - failedPhotos.length)} style={styles.skipUpload}><Text style={styles.skipUploadText}>Submit without photos</Text></Pressable>
         </View> : null}
         <Pressable
-          disabled={submitting || Boolean(returnId && failedPhotos.length)}
+          disabled={submitting || isPreparingPhotos || Boolean(returnId && failedPhotos.length)}
           onPress={() => void submit()}
-          style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
+          style={[styles.submitButton, (submitting || isPreparingPhotos) && styles.submitButtonDisabled]}
           accessibilityRole="button"
         >
           {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitText}>Submit return request</Text>}
         </Pressable>
       </ScrollView>
+      <Modal visible={Boolean(expandedPhotoUri)} transparent animationType="fade" onRequestClose={() => setExpandedPhotoUri(null)}>
+        <View style={styles.imageModal}>
+          <Pressable style={styles.imageModalBackdrop} onPress={() => setExpandedPhotoUri(null)} accessibilityRole="button" accessibilityLabel="Close expanded photo" />
+          {expandedPhotoUri ? <Image source={{ uri: expandedPhotoUri }} style={styles.expandedPhoto} resizeMode="contain" accessibilityLabel="Expanded return photo" /> : null}
+          <Pressable onPress={() => setExpandedPhotoUri(null)} style={styles.closeExpandedPhoto} accessibilityRole="button" accessibilityLabel="Close expanded photo">
+            <Text style={styles.closeExpandedPhotoText}>×</Text>
+          </Pressable>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -388,7 +417,10 @@ const styles = StyleSheet.create({
   addPhotoDisabled: { opacity: 0.55 },
   addPhotoText: { color: colors.primary, fontSize: 13, fontWeight: "800" },
   photoTile: { width: 88, height: 88, borderRadius: 11, overflow: "hidden", backgroundColor: "#E8EDF2" },
+  photoPreviewButton: { width: "100%", height: "100%" },
   photoPreview: { width: "100%", height: "100%" },
+  photoPreparingOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 5, backgroundColor: "rgba(15, 23, 42, 0.58)" },
+  photoPreparingText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
   removePhoto: { position: "absolute", top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: "rgba(15, 23, 42, 0.78)", alignItems: "center", justifyContent: "center" },
   removePhotoText: { color: "#fff", fontSize: 19, lineHeight: 20 },
   inputError: { borderColor: "#DC2626" },
@@ -401,4 +433,9 @@ const styles = StyleSheet.create({
   submitButton: { minHeight: 48, marginTop: 20, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary },
   submitButtonDisabled: { opacity: 0.7 },
   submitText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
+  imageModal: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0, 0, 0, 0.92)" },
+  imageModalBackdrop: { ...StyleSheet.absoluteFill },
+  expandedPhoto: { width: "100%", height: "82%" },
+  closeExpandedPhoto: { position: "absolute", top: Platform.select({ ios: 54, default: 24 }), right: 20, width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255, 255, 255, 0.22)" },
+  closeExpandedPhotoText: { color: "#FFFFFF", fontSize: 30, lineHeight: 32 },
 });
