@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +13,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import type { GestureResponderEvent } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { ResidentStackParamList } from "@/app/navigation/types";
@@ -43,18 +44,55 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [photos, setPhotos] = useState<ReturnPhotoUpload[]>([]);
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
-  const [expandedPhotoUri, setExpandedPhotoUri] = useState<string | null>(null);
+  const [expandedPhotoIndex, setExpandedPhotoIndex] = useState<number | null>(null);
+  const [zoomScale, setZoomScale] = useState(1);
   const [returnId, setReturnId] = useState<string | null>(null);
   const [failedPhotos, setFailedPhotos] = useState<ReturnPhotoUpload[]>([]);
   /** Photos already uploaded successfully in this submit session (kept for confirmation thumbnails). */
   const [uploadedPhotos, setUploadedPhotos] = useState<ReturnPhotoUpload[]>([]);
   const [pickingPhotos, setPickingPhotos] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
+  const pinchStartDistance = useRef<number | null>(null);
+  const pinchStartScale = useRef(1);
 
   const selectedLabel = reasons.find((option) => option.value === reason)?.label ?? "";
   const noteIsRequired = reason === "Other";
   const isPreparingPhotos = pendingPhotos.length > 0;
   const photoCount = photos.length + pendingPhotos.length;
+  const expandedPhoto = expandedPhotoIndex === null ? null : photos[expandedPhotoIndex];
+
+  function openPhoto(index: number) {
+    setZoomScale(1);
+    setExpandedPhotoIndex(index);
+  }
+
+  function closePhoto() {
+    pinchStartDistance.current = null;
+    setZoomScale(1);
+    setExpandedPhotoIndex(null);
+  }
+
+  function moveExpandedPhoto(direction: -1 | 1) {
+    if (expandedPhotoIndex === null || photos.length < 2) return;
+    setZoomScale(1);
+    setExpandedPhotoIndex((expandedPhotoIndex + direction + photos.length) % photos.length);
+  }
+
+  function handlePinchMove(event: GestureResponderEvent) {
+    const [firstTouch, secondTouch] = event.nativeEvent.touches;
+    if (!firstTouch || !secondTouch) return;
+    const distance = Math.hypot(secondTouch.pageX - firstTouch.pageX, secondTouch.pageY - firstTouch.pageY);
+    if (!pinchStartDistance.current) {
+      pinchStartDistance.current = distance;
+      pinchStartScale.current = zoomScale;
+      return;
+    }
+    setZoomScale(Math.min(3, Math.max(1, pinchStartScale.current * (distance / pinchStartDistance.current))));
+  }
+
+  function handlePinchEnd(event: GestureResponderEvent) {
+    if (event.nativeEvent.touches.length < 2) pinchStartDistance.current = null;
+  }
 
   function selectReason(next: PackageReturnReason) {
     setReason(next);
@@ -365,7 +403,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
         <View style={styles.photoList}>
           {photos.map((photo, index) => (
             <View key={photo.uri} style={styles.photoTile}>
-              <Pressable onPress={() => setExpandedPhotoUri(photo.uri)} style={styles.photoPreviewButton} accessibilityRole="button" accessibilityLabel={`View photo ${index + 1} full screen`}>
+              <Pressable onPress={() => openPhoto(index)} style={styles.photoPreviewButton} accessibilityRole="button" accessibilityLabel={`View photo ${index + 1} full screen`}>
                 <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
               </Pressable>
               <Pressable onPress={() => removePhoto(index)} style={styles.removePhoto} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`}>
@@ -399,11 +437,21 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
           {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitText}>Submit return request</Text>}
         </Pressable>
       </ScrollView>
-      <Modal visible={Boolean(expandedPhotoUri)} transparent animationType="fade" onRequestClose={() => setExpandedPhotoUri(null)}>
+      <Modal visible={Boolean(expandedPhoto)} transparent animationType="fade" onRequestClose={closePhoto}>
         <View style={styles.imageModal}>
-          <Pressable style={styles.imageModalBackdrop} onPress={() => setExpandedPhotoUri(null)} accessibilityRole="button" accessibilityLabel="Close expanded photo" />
-          {expandedPhotoUri ? <Image source={{ uri: expandedPhotoUri }} style={styles.expandedPhoto} resizeMode="contain" accessibilityLabel="Expanded return photo" /> : null}
-          <Pressable onPress={() => setExpandedPhotoUri(null)} style={styles.closeExpandedPhoto} accessibilityRole="button" accessibilityLabel="Close expanded photo">
+          <Pressable style={styles.imageModalBackdrop} onPress={closePhoto} accessibilityRole="button" accessibilityLabel="Close expanded photo" />
+          <View style={styles.expandedPhotoViewport} onTouchMove={handlePinchMove} onTouchEnd={handlePinchEnd}>
+            {expandedPhoto ? <Image source={{ uri: expandedPhoto.uri }} style={[styles.expandedPhoto, { transform: [{ scale: zoomScale }] }]} resizeMode="contain" accessibilityLabel={`Expanded return photo ${(expandedPhotoIndex ?? 0) + 1}. Pinch to zoom.`} /> : null}
+          </View>
+          {photos.length > 1 ? <>
+            <Pressable onPress={() => moveExpandedPhoto(-1)} style={[styles.photoNavigator, styles.previousPhoto]} accessibilityRole="button" accessibilityLabel="Previous photo">
+              <Text style={styles.photoNavigatorText}>‹</Text>
+            </Pressable>
+            <Pressable onPress={() => moveExpandedPhoto(1)} style={[styles.photoNavigator, styles.nextPhoto]} accessibilityRole="button" accessibilityLabel="Next photo">
+              <Text style={styles.photoNavigatorText}>›</Text>
+            </Pressable>
+          </> : null}
+          <Pressable onPress={closePhoto} style={styles.closeExpandedPhoto} accessibilityRole="button" accessibilityLabel="Close expanded photo">
             <Text style={styles.closeExpandedPhotoText}>×</Text>
           </Pressable>
         </View>
@@ -455,7 +503,12 @@ const styles = StyleSheet.create({
   submitText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
   imageModal: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0, 0, 0, 0.92)" },
   imageModalBackdrop: { ...StyleSheet.absoluteFill },
-  expandedPhoto: { width: "100%", height: "82%" },
+  expandedPhotoViewport: { width: "100%", height: "82%", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  expandedPhoto: { width: "100%", height: "100%" },
+  photoNavigator: { position: "absolute", top: "50%", width: 44, height: 44, marginTop: -22, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255, 255, 255, 0.22)" },
+  previousPhoto: { left: 16 },
+  nextPhoto: { right: 16 },
+  photoNavigatorText: { color: "#FFFFFF", fontSize: 38, fontWeight: "300", lineHeight: 40 },
   closeExpandedPhoto: { position: "absolute", top: Platform.select({ ios: 54, default: 24 }), right: 20, width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255, 255, 255, 0.22)" },
   closeExpandedPhotoText: { color: "#FFFFFF", fontSize: 30, lineHeight: 32 },
 });
