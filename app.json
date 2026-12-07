@@ -24,6 +24,7 @@
     },
     "android": {
       "package": "com.smartpackagehub.mobile",
+      "versionCode": 2,
       "permissions": [
         "android.permission.CAMERA"
       ],
