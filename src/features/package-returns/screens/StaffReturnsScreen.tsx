@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
   ActivityIndicator,
@@ -6,7 +6,6 @@ import {
   FlatList,
   Image,
   Modal,
-  PanResponder,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -16,6 +15,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
+import { GestureHandlerRootView, PanGestureHandler, PinchGestureHandler, State as GestureState } from "react-native-gesture-handler";
 import { useFocusEffect } from "@react-navigation/native";
 import { getStaffSession } from "@/features/authentication/services/sessionStorage";
 import type { StaffPackageReturn } from "@/features/package-returns/models/packageReturn.types";
@@ -31,38 +31,85 @@ import { API, authTokenHeader } from "@/shared/services/apiClient";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
 
-function touchDistance(touches: readonly { pageX: number; pageY: number }[]): number {
-  if (touches.length < 2) return 0;
-  const dx = touches[0].pageX - touches[1].pageX;
-  const dy = touches[0].pageY - touches[1].pageY;
-  return Math.sqrt(dx * dx + dy * dy);
-}
-
 function ZoomablePackagePhoto({ uri, headers }: { uri: string; headers: Record<string, string> }) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const scaleValue = useRef(1);
-  const initialScale = useRef(1);
-  const initialDistance = useRef(0);
+  const savedScale = useRef(new Animated.Value(1)).current;
+  const savedScaleValue = useRef(1);
+  const translateX = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(0)).current;
+  const savedOffset = useRef({ x: 0, y: 0 });
+  const pinchStart = useRef({ scale: 1, x: 0, y: 0, focalX: 0, focalY: 0, active: false });
+  const panStart = useRef({ x: 0, y: 0 });
   const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
-  const panResponder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: (event) => event.nativeEvent.touches.length > 1,
-    onMoveShouldSetPanResponder: (event) => event.nativeEvent.touches.length > 1,
-    onPanResponderGrant: (event) => {
-      initialDistance.current = touchDistance(event.nativeEvent.touches);
-      initialScale.current = scaleValue.current;
-    },
-    onPanResponderMove: (event) => {
-      const distance = touchDistance(event.nativeEvent.touches);
-      if (!initialDistance.current || !distance) return;
-      const nextScale = Math.max(1, Math.min(4, initialScale.current * distance / initialDistance.current));
-      scaleValue.current = nextScale;
-      scale.setValue(nextScale);
-    },
-    onPanResponderRelease: () => {
-      initialDistance.current = 0;
-    },
-    onPanResponderTerminationRequest: () => false,
-  }), [scale]);
+  const panRef = useRef(null);
+  const pinchRef = useRef(null);
+
+  function boundedOffset(x: number, y: number, scale: number) {
+    const limitX = (width * Math.max(0, scale - 1)) / 2;
+    const limitY = (height * Math.max(0, scale - 1)) / 2;
+    return {
+      x: Math.max(-limitX, Math.min(limitX, x)),
+      y: Math.max(-limitY, Math.min(limitY, y)),
+    };
+  }
+
+  function setOffset(x: number, y: number, scale: number) {
+    const next = boundedOffset(x, y, scale);
+    savedOffset.current = next;
+    translateX.setValue(next.x);
+    translateY.setValue(next.y);
+  }
+
+  function onPinchGestureEvent(event: { nativeEvent: { scale: number; focalX: number; focalY: number } }) {
+    const { scale: gestureScale, focalX, focalY } = event.nativeEvent;
+    if (!pinchStart.current.active) {
+      pinchStart.current = {
+        scale: savedScaleValue.current,
+        x: savedOffset.current.x,
+        y: savedOffset.current.y,
+        focalX,
+        focalY,
+        active: true,
+      };
+    }
+    const nextScale = Math.max(1, Math.min(4, pinchStart.current.scale * gestureScale));
+    const relativeScale = nextScale / pinchStart.current.scale;
+    const focalFromCenterX = pinchStart.current.focalX - width / 2;
+    const focalFromCenterY = pinchStart.current.focalY - height / 2;
+    const x = focalX - width / 2 - (focalFromCenterX - pinchStart.current.x) * relativeScale;
+    const y = focalY - height / 2 - (focalFromCenterY - pinchStart.current.y) * relativeScale;
+    savedScaleValue.current = nextScale;
+    savedScale.setValue(nextScale);
+    setOffset(x, y, nextScale);
+  }
+
+  function onPinchStateChange(event: { nativeEvent: { state: number; focalX?: number; focalY?: number } }) {
+    if (event.nativeEvent.state === GestureState.BEGAN) {
+      pinchStart.current = {
+        scale: savedScaleValue.current,
+        x: savedOffset.current.x,
+        y: savedOffset.current.y,
+        focalX: width / 2,
+        focalY: height / 2,
+        active: false,
+      };
+      return;
+    }
+  }
+
+  function onPanGestureEvent(event: { nativeEvent: { translationX: number; translationY: number } }) {
+    if (savedScaleValue.current <= 1) return;
+    setOffset(
+      panStart.current.x + event.nativeEvent.translationX,
+      panStart.current.y + event.nativeEvent.translationY,
+      savedScaleValue.current,
+    );
+  }
+
+  function onPanStateChange(event: { nativeEvent: { state: number } }) {
+    if (event.nativeEvent.state === GestureState.BEGAN) {
+      panStart.current = { ...savedOffset.current };
+    }
+  }
 
   const maxWidth = Math.max(1, Math.min(520, Dimensions.get("window").width - 32));
   const maxHeight = Math.max(1, Dimensions.get("window").height - 150);
@@ -73,18 +120,40 @@ function ZoomablePackagePhoto({ uri, headers }: { uri: string; headers: Record<s
   const height = imageSize ? imageSize.height * fit : maxHeight;
 
   return (
-    <View {...panResponder.panHandlers} style={[styles.zoomPhotoFrame, { width, height }]}>
-      <Animated.Image
-        source={{ uri, headers }}
-        style={[styles.zoomPhoto, { transform: [{ scale }] }]}
-        resizeMode="contain"
-        onLoad={({ nativeEvent }) => setImageSize({
-          width: nativeEvent.source.width,
-          height: nativeEvent.source.height,
-        })}
-        accessibilityLabel="Zoomable package return photo"
-      />
-    </View>
+    <PanGestureHandler
+      ref={panRef}
+      minDist={8}
+      maxPointers={1}
+      simultaneousHandlers={pinchRef}
+      onGestureEvent={onPanGestureEvent}
+      onHandlerStateChange={onPanStateChange}
+    >
+      <Animated.View>
+        <PinchGestureHandler
+          ref={pinchRef}
+          simultaneousHandlers={panRef}
+          onGestureEvent={onPinchGestureEvent}
+          onHandlerStateChange={onPinchStateChange}
+        >
+          <Animated.View style={[styles.zoomPhotoFrame, { width, height }]}>
+            <Animated.Image
+              source={{ uri, headers }}
+              style={[styles.zoomPhoto, { transform: [
+                { translateX },
+                { translateY },
+                { scale: savedScale },
+              ] }]}
+              resizeMode="contain"
+              onLoad={({ nativeEvent }) => setImageSize({
+                width: nativeEvent.source.width,
+                height: nativeEvent.source.height,
+              })}
+              accessibilityLabel="Zoomable package return photo"
+            />
+          </Animated.View>
+        </PinchGestureHandler>
+      </Animated.View>
+    </PanGestureHandler>
   );
 }
 
@@ -305,7 +374,7 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
             statusBarTranslucent
             onRequestClose={() => setZoomedPhotoId(null)}
           >
-            <View style={styles.photoViewerRoot}>
+            <GestureHandlerRootView style={styles.photoViewerRoot}>
               <BlurView intensity={85} tint="dark" style={StyleSheet.absoluteFill} />
               <Pressable style={StyleSheet.absoluteFill} onPress={() => setZoomedPhotoId(null)} accessibilityLabel="Close package photo" />
               <View pointerEvents="box-none" style={styles.photoViewerOverlay}>
@@ -339,9 +408,9 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
                     </Pressable>
                   </>
                 ) : null}
-                <Text pointerEvents="none" style={styles.photoViewerHint}>Pinch to zoom · Tap outside to close</Text>
+                <Text pointerEvents="none" style={styles.photoViewerHint}>Pinch to zoom · Drag to move · Tap outside to close</Text>
               </View>
-            </View>
+            </GestureHandlerRootView>
           </Modal>
           <Text style={styles.sectionLabel}>HUB INTAKE DAMAGE (IF ANY)</Text>
           <View style={styles.detailCard}>
@@ -505,6 +574,7 @@ const styles = StyleSheet.create({
   list: { padding: 14, paddingBottom: 30, flexGrow: 1 },
   detailContent: { paddingBottom: 28 },
   card: { backgroundColor: colors.surface, borderColor: "#E1E6EC", borderWidth: 1, borderRadius: 14, padding: 13, marginBottom: 10 },
+  cardDetails: { flex: 1 },
   cardHead: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 },
   residentBlock: { flex: 1, minWidth: 0 },
   resident: { color: colors.primary, fontSize: 14, fontWeight: "800" },
@@ -546,10 +616,10 @@ const styles = StyleSheet.create({
   embeddedCount: { fontSize: 11, fontWeight: "800", color: colors.primary },
   photos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginHorizontal: 14, marginTop: 10 },
   photoFrame: { width: 86, height: 86, borderRadius: 10, overflow: "hidden", backgroundColor: "#E8EDF2", position: "relative" },
-  photoTapTarget: { ...StyleSheet.absoluteFillObject },
+  photoTapTarget: { ...StyleSheet.absoluteFill },
   photo: { width: "100%", height: "100%" },
   photoViewerRoot: { flex: 1, backgroundColor: "rgba(0,0,0,0.28)" },
-  photoViewerOverlay: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
+  photoViewerOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   photoViewerClose: { position: "absolute", zIndex: 2, top: 38, right: 18, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(30,30,30,0.72)" },
   photoViewerArrow: { position: "absolute", zIndex: 2, top: "50%", width: 48, height: 48, marginTop: -24, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(30,30,30,0.72)" },
   photoViewerArrowLeft: { left: 14 },
