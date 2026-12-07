@@ -560,8 +560,10 @@ export async function getResidentHistory(
     const packageStatus =
       textOf(row, "packageStatus", "PackageStatus") ||
       (deliveryStatus && !/^completed$/i.test(deliveryStatus) ? deliveryStatus : "Delivered");
-    const returnStatus = textOf(row, "returnStatus", "ReturnStatus") || undefined;
     const returnReason = textOf(row, "returnReason", "ReturnReason") || undefined;
+    const returnStatus =
+      textOf(row, "returnStatus", "ReturnStatus") ||
+      (/^return(requested|received|shelved)$/i.test(packageStatus) ? packageStatus : undefined);
     return {
       id: textOf(row, "id", "Id") || textOf(row, "packageId", "PackageId"),
       packageId: textOf(row, "packageId", "PackageId") || textOf(row, "id", "Id"),
@@ -573,9 +575,7 @@ export async function getResidentHistory(
       deliveryStatus,
       status: packageStatus,
       packageStatus,
-      returnStatus:
-        returnStatus ||
-        (/^returnrequested$/i.test(packageStatus) ? "ReturnRequested" : undefined),
+      returnStatus,
       returnReason,
       returnNote: textOf(row, "returnNote", "ReturnNote") || undefined,
       returnRequestedAt:

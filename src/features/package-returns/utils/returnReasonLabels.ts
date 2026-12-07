@@ -17,3 +17,12 @@ export function formatPackageReturnReason(reason: string | null | undefined): st
   if (match) return match.label;
   return reason.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
+
+export function formatPackageReturnStatus(status: string | null | undefined): string {
+  switch (status?.trim().toLowerCase()) {
+    case "returnrequested": return "Return Requested";
+    case "returnreceived": return "Return Received";
+    case "returnshelved": return "Return Shelved";
+    default: return status?.replace(/^Return/, "").replace(/([a-z])([A-Z])/g, "$1 $2") || "Status unavailable";
+  }
+}
