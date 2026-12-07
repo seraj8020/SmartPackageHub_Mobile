@@ -27,7 +27,10 @@ export type ResidentStackParamList = {
     packageLabel: string;
     reasonLabel: string;
     note?: string;
-    photoCount?: number;
+    /** Local file URIs of photos that uploaded successfully (for confirmation thumbnails). */
+    photoUris?: string[];
+    /** Subset of photoUris that are temp compress files — deleted when confirmation unmounts. */
+    temporaryPhotoUris?: string[];
     photoUploadError?: string;
   };
 };

@@ -46,6 +46,8 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   const [expandedPhotoUri, setExpandedPhotoUri] = useState<string | null>(null);
   const [returnId, setReturnId] = useState<string | null>(null);
   const [failedPhotos, setFailedPhotos] = useState<ReturnPhotoUpload[]>([]);
+  /** Photos already uploaded successfully in this submit session (kept for confirmation thumbnails). */
+  const [uploadedPhotos, setUploadedPhotos] = useState<ReturnPhotoUpload[]>([]);
   const [pickingPhotos, setPickingPhotos] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
 
@@ -201,14 +203,24 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     }
   }
 
-  function finish(photoUploadError?: string, uploadedPhotoCount = photos.length - failedPhotos.length) {
-    void Promise.all(photos.map((photo) => deleteTemporaryUploadFile(photo.uri, photo.isTemporaryUploadFile)));
+  function finish(photoUploadError?: string, uploadedPhotos: ReturnPhotoUpload[] = []) {
+    const shownUris = new Set(uploadedPhotos.map((photo) => photo.uri));
+    // Drop temps for photos we are not showing on confirmation (e.g. abandoned failures).
+    void Promise.all(
+      photos
+        .filter((photo) => !shownUris.has(photo.uri))
+        .map((photo) => deleteTemporaryUploadFile(photo.uri, photo.isTemporaryUploadFile)),
+    );
     void clearReturnRequestDraft();
+    const temporaryPhotoUris = uploadedPhotos
+      .filter((photo) => photo.isTemporaryUploadFile)
+      .map((photo) => photo.uri);
     navigation.replace("ReturnRequested", {
       packageLabel,
       reasonLabel: selectedLabel,
       ...(note.trim() ? { note: note.trim() } : {}),
-      ...(uploadedPhotoCount ? { photoCount: uploadedPhotoCount } : {}),
+      ...(uploadedPhotos.length ? { photoUris: uploadedPhotos.map((photo) => photo.uri) } : {}),
+      ...(temporaryPhotoUris.length ? { temporaryPhotoUris } : {}),
       ...(photoUploadError ? { photoUploadError } : {}),
     });
   }
@@ -225,22 +237,30 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
 
   async function uploadPhotos(id: string, photosToUpload: ReturnPhotoUpload[]) {
     if (!photosToUpload.length) {
-      finish(undefined, photos.length);
+      finish(undefined, uploadedPhotos);
       return;
     }
     setSubmitting(true);
     setError(null);
     const failures: ReturnPhotoUpload[] = [];
+    const succeeded: ReturnPhotoUpload[] = [];
     let lastFailureMessage: string | null = null;
     for (const photo of photosToUpload) {
       try {
         await uploadReturnPhoto(id, photo);
-        await deleteTemporaryUploadFile(photo.uri, photo.isTemporaryUploadFile);
+        // Keep local URI until confirmation screen unmounts (thumbnails).
+        succeeded.push(photo);
       } catch (cause) {
         failures.push(photo);
         if (cause instanceof Error) lastFailureMessage = cause.message;
       }
     }
+    const mergedUploaded = (() => {
+      const byUri = new Map<string, ReturnPhotoUpload>();
+      for (const photo of [...uploadedPhotos, ...succeeded]) byUri.set(photo.uri, photo);
+      return [...byUri.values()];
+    })();
+    setUploadedPhotos(mergedUploaded);
     setSubmitting(false);
     if (failures.length) {
       setFailedPhotos(failures);
@@ -248,7 +268,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
       return;
     }
     setFailedPhotos([]);
-    finish(undefined, photos.length - failures.length);
+    finish(undefined, mergedUploaded);
   }
 
   async function submit() {
@@ -368,7 +388,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
 
         {returnId && failedPhotos.length ? <View style={styles.uploadActions}>
           <Pressable disabled={submitting} onPress={() => void uploadPhotos(returnId, failedPhotos)} style={styles.retryUpload}><Text style={styles.retryUploadText}>Retry photo upload</Text></Pressable>
-          <Pressable disabled={submitting} onPress={() => finish("Some photos could not be uploaded.", photos.length - failedPhotos.length)} style={styles.skipUpload}><Text style={styles.skipUploadText}>Submit without photos</Text></Pressable>
+          <Pressable disabled={submitting} onPress={() => finish("Some photos could not be uploaded.", uploadedPhotos)} style={styles.skipUpload}><Text style={styles.skipUploadText}>Submit without photos</Text></Pressable>
         </View> : null}
         <Pressable
           disabled={submitting || isPreparingPhotos || Boolean(returnId && failedPhotos.length)}
