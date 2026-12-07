@@ -16,6 +16,10 @@ function textOf(row: Record<string, unknown>, ...keys: string[]): string {
   return "";
 }
 
+function isTrue(row: Record<string, unknown>, ...keys: string[]): boolean {
+  return keys.some((key) => row[key] === true || row[key] === "true");
+}
+
 /** Uploads one resident-selected photo using the return API's JSON/base64 contract. */
 export async function uploadReturnPhoto(returnId: string, photo: ReturnPhotoUpload): Promise<void> {
   // The screen prepares the local file before submission, so this never
@@ -59,11 +63,25 @@ export async function requestPackageReturn(
       textOf(body, "message", "Message") || `Unable to request return (${response.status}).`,
     );
   }
+  const notificationError = textOf(
+    body,
+    "notificationError",
+    "NotificationError",
+    "notificationFailure",
+    "NotificationFailure",
+  );
+  if (notificationError || isTrue(body, "notificationFailed", "NotificationFailed")) {
+    // Notification delivery is deliberately best-effort: the accepted return
+    // must remain successful even when a provider is unavailable.
+    console.warn(`[returns] Notification delivery failed: ${notificationError || "provider did not queue delivery"}`);
+  }
+
   return {
     id: textOf(body, "id", "Id", "returnId", "ReturnId") || undefined,
     packageId: textOf(body, "packageId", "PackageId") || packageId,
     status: textOf(body, "status", "Status") || "ReturnRequested",
     message: textOf(body, "message", "Message") || "Return request received.",
+    notificationError: notificationError || undefined,
   };
 }
 

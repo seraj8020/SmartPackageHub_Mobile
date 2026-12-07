@@ -16,6 +16,8 @@ export type RequestPackageReturnResponse = {
   packageId?: string;
   status?: string;
   message?: string;
+  /** The return is still created when the backend cannot deliver its notification. */
+  notificationError?: string;
 };
 
 /** A local image selected by the resident, before it is uploaded. */
