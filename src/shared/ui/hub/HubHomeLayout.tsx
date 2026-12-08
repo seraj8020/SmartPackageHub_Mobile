@@ -74,6 +74,7 @@ export function HubTile({
   icon,
   wide,
   hero,
+  hasNotification,
   onPress,
   style,
 }: {
@@ -83,6 +84,7 @@ export function HubTile({
   icon: keyof typeof Ionicons.glyphMap;
   wide?: boolean;
   hero?: boolean;
+  hasNotification?: boolean;
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -102,6 +104,13 @@ export function HubTile({
       <View style={[styles.iconWrap, hero && styles.iconWrapHero, wide && !hero && styles.iconWrapWide]}>
         <Ionicons name={icon} size={hero ? 36 : 22} color="#E8F4FF" />
       </View>
+      {hasNotification ? (
+        <View
+          style={styles.notificationDot}
+          accessibilityLabel="Unread return requests"
+          accessibilityRole="alert"
+        />
+      ) : null}
       <View style={[styles.tileCopy, wide && !hero && styles.tileCopyWide]}>
         <Text style={[styles.tileTitle, hero && styles.tileTitleHero, wide && !hero && styles.tileTitleWide]} numberOfLines={2}>
           {title}
@@ -236,6 +245,17 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: "rgba(255,255,255,0.12)",
     marginBottom: 10,
+  },
+  notificationDot: {
+    position: "absolute",
+    top: 12,
+    right: 12,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: hubColors.tile,
   },
   tileCopy: {
     flexShrink: 1,
