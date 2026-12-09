@@ -34,6 +34,7 @@ import { tokenStorage } from "@/shared/services/tokenStorage";
 import { colors } from "@/shared/theme/colors";
 import { formatUnitLabel } from "@/shared/utils/formatUnitLabel";
 import { StaffReturnsScreen } from "@/features/package-returns/screens/StaffReturnsScreen";
+import { getSocietyPackageReturns } from "@/features/package-returns/services/packageReturnApi";
 
 export function StaffShelvedPackagesScreen({ route }: NativeStackScreenProps<StaffStackParamList, "Shelf">) {
   const navigation = useNavigation();
@@ -131,6 +132,21 @@ function StaffShelvedBody({
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
+  const [hasUnreadReturns, setHasUnreadReturns] = useState(false);
+
+  const refreshReturnBadge = useCallback(() => {
+    if (!societyId) {
+      setHasUnreadReturns(false);
+      return;
+    }
+    void getSocietyPackageReturns(societyId)
+      .then((returns) => setHasUnreadReturns(returns.some((item) => item.status !== "ReturnShelved")))
+      .catch(() => undefined);
+  }, [societyId]);
+
+  useFocusEffect(useCallback(() => {
+    refreshReturnBadge();
+  }, [refreshReturnBadge]));
 
   useEffect(() => {
     void arrivalPhotoRequestHeaders(staffArrivalPhotoProxyUrl("preload"))
@@ -160,10 +176,22 @@ function StaffShelvedBody({
   return (
     <View style={styles.root}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Shelved Packages</Text>
-        <Text style={styles.headerSub}>
-          Manage intake and resident returns
-        </Text>
+        <View style={styles.headerCopy}>
+          <Text style={styles.headerTitle}>Shelved Packages</Text>
+          <Text style={styles.headerSub}>
+            Manage intake and resident returns
+          </Text>
+        </View>
+        {section === "returns" ? (
+          <View
+            style={styles.returnNotificationsButton}
+            accessibilityLabel={hasUnreadReturns ? "Return packages still need processing" : "All return packages processed"}
+            accessibilityRole="image"
+          >
+            <Ionicons name="notifications-outline" size={22} color="#fff" />
+            {hasUnreadReturns ? <View style={styles.returnNotificationsBadge} /> : null}
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.sectionTabs}>
@@ -175,7 +203,7 @@ function StaffShelvedBody({
         </Pressable>
       </View>
 
-      {section === "returns" ? <StaffReturnsScreen embedded /> : (
+      {section === "returns" ? <StaffReturnsScreen embedded onReturnsChanged={refreshReturnBadge} /> : (
       <FlatList
         data={
           packageLoadError && pending.length === 0
@@ -349,7 +377,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 20,
     paddingBottom: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
+  headerCopy: { flex: 1, minWidth: 0, paddingRight: 12 },
+  returnNotificationsButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center", position: "relative" },
+  returnNotificationsBadge: { position: "absolute", top: 6, right: 6, width: 9, height: 9, borderRadius: 5, backgroundColor: "#EF4444", borderWidth: 1.5, borderColor: colors.primary },
   headerTitle: { color: "#fff", fontSize: 16, fontWeight: "800" },
   headerSub: { color: "rgba(255,255,255,0.5)", fontSize: 12, marginTop: 4 },
   sectionTabs: { flexDirection: "row", backgroundColor: colors.surface, paddingHorizontal: 14, paddingVertical: 9, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#D8E0E8" },

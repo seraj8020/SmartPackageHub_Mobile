@@ -17,7 +17,6 @@ import {
 } from "@/features/package-inbox/services/staffPackageCache";
 import { invalidateDispatchedPackagesCache } from "@/features/package-handover/services/handoverPackageCache";
 import { getSocietyPackageReturns } from "@/features/package-returns/services/packageReturnApi";
-import { hasUnreadStaffReturns } from "@/features/package-returns/services/staffReturnReadStorage";
 import {
   isRunnerRouteEligible,
   isStaffOutForDelivery,
@@ -59,7 +58,6 @@ export function StaffHomeScreen() {
   const [dispatchedCount, setDispatchedCount] = useState(0);
   const [deliveredTodayCount, setDeliveredTodayCount] = useState(0);
   const [returnShelvedCount, setReturnShelvedCount] = useState(0);
-  const [hasUnreadReturns, setHasUnreadReturns] = useState(false);
 
   const societyId = session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
 
@@ -130,10 +128,6 @@ export function StaffHomeScreen() {
           applyCounts(merged);
           setDeliveredTodayCount(deliveredRows.filter((pkg) => isDeliveredToday(pkg)).length);
           setReturnShelvedCount(returnRows.filter((item) => item.status === "ReturnShelved").length);
-          void hasUnreadStaffReturns(session?.userId ?? "", societyId, returnRows.map((item) => item.id))
-            .then((hasUnread) => {
-              if (active) setHasUnreadReturns(hasUnread);
-            });
         })
         .catch(() => undefined);
       return () => {
@@ -185,7 +179,6 @@ export function StaffHomeScreen() {
           subtitle="Ready for door"
           icon="cube-outline"
           count={shelvedCount}
-          hasNotification={hasUnreadReturns}
           onPress={() => navigation.navigate("Shelf")}
         />
       </HubTileRow>
