@@ -223,19 +223,26 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
         All fields are required. Your mobile number receives package updates and pickup codes.
       </Text>
 
-      <Pressable
-        style={styles.consentRow}
-        onPress={() => setCoreConsent((current) => !current)}
-        disabled={submitting}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: coreConsent }}
-      >
-        <ConsentCheckbox checked={coreConsent} />
+      <View style={styles.consentRow}>
+        <Pressable
+          onPress={() => setCoreConsent((current) => !current)}
+          disabled={submitting}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: coreConsent }}
+          hitSlop={6}
+        >
+          <ConsentCheckbox checked={coreConsent} />
+        </Pressable>
         <Text style={styles.consentText}>
-          I accept the required mailroom/service processing in the{" "}
-          <Text style={styles.consentLink} onPress={() => setTermsOpen(true)}>Terms & Conditions and Privacy Notice</Text>.
+          <Text onPress={() => !submitting && setCoreConsent((current) => !current)}>
+            I accept the required mailroom/service processing in the{" "}
+          </Text>
+          <Text style={styles.consentLink} onPress={() => setTermsOpen(true)}>
+            Terms & Conditions and Privacy Notice
+          </Text>
+          .
         </Text>
-      </Pressable>
+      </View>
       <Text style={styles.consentHint}>This is required to create and use a parcel-service account.</Text>
 
       <Pressable style={styles.consentRow} onPress={() => setMarketingConsent((current) => !current)} disabled={submitting} accessibilityRole="checkbox" accessibilityState={{ checked: marketingConsent }}>
@@ -245,9 +252,9 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <Pressable
-        style={[styles.registerButton, (!coreConsent || submitting) && styles.buttonDisabled]}
+        style={[styles.registerButton, submitting && styles.buttonDisabled]}
         onPress={() => void submit()}
-        disabled={submitting || !coreConsent}
+        disabled={submitting}
       >
         {submitting ? (
           <ActivityIndicator color="#fff" />
@@ -309,7 +316,11 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
       <ConsentTermsModal
         visible={termsOpen}
         onClose={() => setTermsOpen(false)}
-        onOpenPrivacyPolicy={() => void Linking.openURL(PRIVACY_POLICY_URL)}
+        onOpenPrivacyPolicy={() => {
+          Linking.openURL(PRIVACY_POLICY_URL).catch(() => {
+            setError("Unable to open the privacy policy link.");
+          });
+        }}
       />
     </AuthFormScreen>
   );
