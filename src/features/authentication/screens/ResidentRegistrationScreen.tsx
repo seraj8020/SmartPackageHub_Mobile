@@ -53,7 +53,6 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
   const [registered, setRegistered] = useState<RegisteredResident | null>(null);
   const [coreConsent, setCoreConsent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
-  const [analyticsConsent, setAnalyticsConsent] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
 
   useEffect(() => {
@@ -106,7 +105,6 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
         phoneNumber,
         coreServiceConsent: true,
         marketingConsent,
-        analyticsConsent,
         noticeVersion: NOTICE_VERSION,
         policyVersion: POLICY_VERSION,
         channel: "Mobile",
@@ -244,11 +242,6 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
         <ConsentCheckbox checked={marketingConsent} />
         <Text style={styles.consentText}>I would like optional service updates and marketing from SPH.</Text>
       </Pressable>
-      <Pressable style={styles.consentRow} onPress={() => setAnalyticsConsent((current) => !current)} disabled={submitting} accessibilityRole="checkbox" accessibilityState={{ checked: analyticsConsent }}>
-        <ConsentCheckbox checked={analyticsConsent} />
-        <Text style={styles.consentText}>I allow optional analytics to improve the app.</Text>
-      </Pressable>
-
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <Pressable

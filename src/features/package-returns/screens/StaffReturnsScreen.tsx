@@ -161,7 +161,12 @@ function statusOf(request: StaffPackageReturn): string {
   return request.status.replace(/^Return/, "").replace(/([a-z])([A-Z])/g, "$1 $2") || "Requested";
 }
 
-export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean }) {
+type StaffReturnsScreenProps = {
+  embedded?: boolean;
+  onReturnsChanged?: () => void;
+};
+
+export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: StaffReturnsScreenProps) {
   const [societyId, setSocietyId] = useState("");
   const [returns, setReturns] = useState<StaffPackageReturn[]>([]);
   const [loading, setLoading] = useState(true);
@@ -220,6 +225,7 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
       shelfPicker.reload();
       setReturns((current) => current.map((item) => item.id === updated.id ? updated : item));
       setShelfTarget(null);
+      onReturnsChanged?.();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Unable to assign a return shelf.";
       setActionError(message);
@@ -242,6 +248,7 @@ export function StaffReturnsScreen({ embedded = false }: { embedded?: boolean })
       const updated = { ...request, status: "ReturnReceived" };
       setReturns((current) => current.map((item) => item.id === updated.id ? updated : item));
         setSelected((current) => current?.id === updated.id ? updated : current);
+      onReturnsChanged?.();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Unable to mark this return as received.";
       setActionError(message);
