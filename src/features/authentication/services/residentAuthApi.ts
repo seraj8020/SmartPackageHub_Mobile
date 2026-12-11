@@ -76,6 +76,14 @@ export async function registerResident(
       isMember: true,
       picUrl: null,
       isActive: true,
+      consent: {
+        coreService: request.coreServiceConsent,
+        marketing: request.marketingConsent,
+        analytics: request.analyticsConsent,
+        noticeVersion: request.noticeVersion,
+        policyVersion: request.policyVersion,
+        channel: request.channel,
+      },
     }),
   });
 

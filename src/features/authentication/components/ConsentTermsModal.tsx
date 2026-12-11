@@ -1,0 +1,41 @@
+import { Ionicons } from "@expo/vector-icons";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { colors } from "@/shared/theme/colors";
+
+type Props = { visible: boolean; onClose: () => void; onOpenPrivacyPolicy: () => void };
+
+export const NOTICE_VERSION = "2026-12-11";
+export const POLICY_VERSION = "2026-12-11";
+
+export function ConsentTermsModal({ visible, onClose, onOpenPrivacyPolicy }: Props) {
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <View><Text style={styles.title}>Privacy notice & terms</Text><Text style={styles.version}>Notice v{NOTICE_VERSION} · Policy v{POLICY_VERSION}</Text></View>
+          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close terms and conditions">
+            <Ionicons name="close" size={26} color={colors.text} />
+          </Pressable>
+        </View>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator>
+          <Text style={styles.lead}>Smart Package Hub (SPH) and your society use your data only to operate the society mailroom and parcel service.</Text>
+          <Section title="Data we use">Your name, mobile number, society, tower and flat identify the right recipient. We process package and return details, pickup OTPs, delivery preferences, authorised-collector details, and parcel or proof-of-handover photos when needed to receive, store, notify you about, deliver, return, or hand over a package.</Section>
+          <Section title="Why we use it">We use this information to verify your account, send package and OTP notifications, match parcels, prevent fraud and unauthorised collection, resolve service issues, and meet applicable legal, security, and record-keeping obligations. We do not use core mailroom data for advertising.</Section>
+          <Section title="Who may receive it">Access is limited to SPH, your society’s authorised staff, couriers and service providers who need it for the mailroom service, and authorities where required by law. Each recipient must protect the data and use it only for the stated purpose.</Section>
+          <Section title="Your choices and rights">You may ask to access, correct, update, or erase your personal data, request grievance support, or nominate another person to exercise applicable rights. You may withdraw optional marketing or analytics consent at any time. You may also withdraw core consent, but SPH may then be unable to provide package notifications, pickup, delivery, return, or related mailroom services. Contact your society office or SPH support to make a request.</Section>
+          <Section title="Retention and security">We retain data only for as long as needed for the mailroom service, disputes, security, and legal obligations, then delete or anonymise it according to our retention controls. We use reasonable technical and organisational safeguards, but no system can guarantee absolute security.</Section>
+          <Section title="Your agreement">By accepting, you confirm that the information you provide is accurate, that you are entitled to register for the stated flat, and that you accept the core mailroom/service processing described above. Optional consents are separate and never required to receive parcel services. We will ask again if this notice or policy changes materially.</Section>
+          <Pressable onPress={onOpenPrivacyPolicy} accessibilityRole="link"><Text style={styles.link}>Read the hosted Privacy Policy</Text></Pressable>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+function Section({ title, children }: { title: string; children: string }) {
+  return <View style={styles.section}><Text style={styles.sectionTitle}>{title}</Text><Text style={styles.body}>{children}</Text></View>;
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background }, header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", padding: 20, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border }, title: { fontSize: 18, fontWeight: "700", color: colors.primary }, version: { fontSize: 11, color: colors.textMuted, marginTop: 3 }, content: { padding: 20, gap: 18, paddingBottom: 36 }, lead: { color: colors.text, fontSize: 15, lineHeight: 22 }, section: { gap: 5 }, sectionTitle: { color: colors.text, fontSize: 15, fontWeight: "700" }, body: { color: colors.textMuted, fontSize: 14, lineHeight: 21 }, link: { color: colors.primary, fontWeight: "700", fontSize: 14, textDecorationLine: "underline" },
+});
