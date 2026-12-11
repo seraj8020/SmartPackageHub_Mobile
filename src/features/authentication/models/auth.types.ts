@@ -35,7 +35,6 @@ export interface RegisterResidentRequest {
   phoneNumber: string;
   coreServiceConsent: true;
   marketingConsent: boolean;
-  analyticsConsent: boolean;
   noticeVersion: string;
   policyVersion: string;
   channel: "Mobile" | "Web";

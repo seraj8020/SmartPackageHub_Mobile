@@ -79,7 +79,6 @@ export async function registerResident(
       consent: {
         coreService: request.coreServiceConsent,
         marketing: request.marketingConsent,
-        analytics: request.analyticsConsent,
         noticeVersion: request.noticeVersion,
         policyVersion: request.policyVersion,
         channel: request.channel,
