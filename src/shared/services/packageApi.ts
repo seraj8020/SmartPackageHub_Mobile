@@ -34,6 +34,7 @@ export interface HubPackage {
   widthCm?: number;
   heightCm?: number;
   receivedAt: string;
+  shelfAssignedAtUtc?: string;
   deliveredAt?: string;
   category: string;
   shelfCode?: string;
@@ -255,6 +256,9 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
     receivedAt:
       textOf(row, "receivedAt", "ReceivedAt", "recievedAt", "RecievedAt") ||
       new Date().toISOString(),
+    shelfAssignedAtUtc:
+      textOf(row, "shelfAssignedAtUtc", "ShelfAssignedAtUtc", "shelfAssignedAt", "ShelfAssignedAt") ||
+      undefined,
     deliveredAt: textOf(row, "deliveredAt", "DeliveredAt") || undefined,
     category: textOf(row, "category", "Category", "description") || "Miscellaneous",
     shelfCode: textOf(row, "shelfCode", "ShelfCode") || undefined,

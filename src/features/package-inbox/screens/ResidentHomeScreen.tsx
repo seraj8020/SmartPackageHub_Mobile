@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -17,12 +18,17 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import type { ResidentSessionState } from "@/features/authentication/models/auth.types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { CodApprovalDialog } from "@/features/package-inbox/components/CodApprovalDialog";
+import { OverdueCollectionDialog } from "@/features/package-inbox/components/OverdueCollectionDialog";
 import { InboxPackageCard } from "@/features/package-inbox/components/InboxPackageCard";
 import {
   getCachedResidentPackages,
   isResidentPackagesCacheFresh,
   setCachedResidentPackages,
 } from "@/features/package-inbox/services/residentPackageCache";
+import {
+  loadOverdueCollectionDismissedAt,
+  saveOverdueCollectionDismissedAt,
+} from "@/features/package-inbox/services/overdueCollectionReminder";
 import {
   isResidentAwaitingPackage,
   isResidentInboxPackage,
@@ -42,6 +48,19 @@ import {
 } from "@/shared/utils/greeting";
 
 type InboxNavigation = NativeStackNavigationProp<ResidentStackParamList, "Packages">;
+const OVERDUE_REMINDER_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+function isOverdueReminderDue(
+  assignedAt: number,
+  dismissedAt: number,
+  now: number,
+): boolean {
+  const elapsedMs = now - assignedAt;
+  if (elapsedMs < OVERDUE_REMINDER_INTERVAL_MS) return false;
+  const elapsedIntervals = Math.floor(elapsedMs / OVERDUE_REMINDER_INTERVAL_MS);
+  const currentReminderAt = assignedAt + elapsedIntervals * OVERDUE_REMINDER_INTERVAL_MS;
+  return dismissedAt < currentReminderAt;
+}
 
 export function ResidentHomeScreen() {
   const navigation = useNavigation<InboxNavigation>();
@@ -53,6 +72,11 @@ export function ResidentHomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dismissedCodIds, setDismissedCodIds] = useState<Set<string>>(new Set());
+  const [overdueDismissedAtByPackage, setOverdueDismissedAtByPackage] =
+    useState<Record<string, number>>({});
+  const [overdueDismissalLoadedFor, setOverdueDismissalLoadedFor] =
+    useState<string | null>(null);
+  const [overdueDismissalRetry, setOverdueDismissalRetry] = useState(0);
   const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
 
   const inboxPackages = useMemo(
@@ -82,6 +106,29 @@ export function ResidentHomeScreen() {
       pkg.codApprovalStatus === "Pending" &&
       (pkg.status ?? "Received") === "Received",
   ).length;
+
+  const overduePackages = useMemo(() => {
+    const cutoff = Date.now() - OVERDUE_REMINDER_INTERVAL_MS;
+    return packages.filter((pkg) => {
+      if ((pkg.status ?? "Received") !== "Shelved") return false;
+      const assigned = Date.parse(pkg.shelfAssignedAtUtc ?? pkg.receivedAt);
+      return Number.isFinite(assigned) && assigned <= cutoff;
+    });
+  }, [packages]);
+  const dueOverduePackages = useMemo(() => {
+    const now = Date.now();
+    return overduePackages.filter((pkg) => {
+      const assigned = Date.parse(pkg.shelfAssignedAtUtc ?? pkg.receivedAt);
+      return Number.isFinite(assigned) &&
+        isOverdueReminderDue(
+          assigned,
+          overdueDismissedAtByPackage[pkg.id] ?? 0,
+          now,
+        );
+    });
+  }, [overduePackages, overdueDismissedAtByPackage]);
+  const showOverdueDialog =
+    overdueDismissalLoadedFor === session?.residentId && dueOverduePackages.length > 0;
 
   // Bell badge: same open set as the inbox list (API drops Delivered).
   const awaitingCount = packages.filter(isResidentAwaitingPackage).length;
@@ -143,6 +190,38 @@ export function ResidentHomeScreen() {
       .catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    const residentId = session?.residentId;
+    if (!residentId) return;
+
+    let active = true;
+    setOverdueDismissalLoadedFor(null);
+    setOverdueDismissedAtByPackage({});
+    void loadOverdueCollectionDismissedAt(residentId)
+      .then((timestamp) => {
+        if (!active) return;
+        setOverdueDismissedAtByPackage(timestamp);
+        setOverdueDismissalLoadedFor(residentId);
+      })
+      .catch((cause) => {
+        if (!active) return;
+        Alert.alert(
+          "Reminders unavailable",
+          cause instanceof Error
+            ? cause.message
+            : "The overdue reminder schedule could not be loaded.",
+          [{
+            text: "Retry",
+            onPress: () => setOverdueDismissalRetry((value) => value + 1),
+          }],
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [session?.residentId, overdueDismissalRetry]);
+
   useFocusEffect(
     useCallback(() => {
       // Always revalidate on focus so a just-booked door slot shows immediately
@@ -171,7 +250,29 @@ export function ResidentHomeScreen() {
           }}
         />
       ) : null}
-
+      {showOverdueDialog ? (
+        <OverdueCollectionDialog
+          packages={dueOverduePackages}
+          onDismiss={async () => {
+            const residentId = session?.residentId;
+            if (!residentId) return;
+            try {
+              const saved = await saveOverdueCollectionDismissedAt(
+                residentId,
+                dueOverduePackages.map((pkg) => pkg.id),
+              );
+              setOverdueDismissedAtByPackage((current) => ({ ...current, ...saved }));
+            } catch (cause) {
+              Alert.alert(
+                "Reminder setting not saved",
+                cause instanceof Error
+                  ? cause.message
+                  : "The overdue reminder may appear again on another device.",
+              );
+            }
+          }}
+        />
+      ) : null}
       <View
         style={[
           styles.hero,
@@ -201,10 +302,11 @@ export function ResidentHomeScreen() {
               }
               // No COD pending — refresh so newly shelved packages / badge update immediately.
               void load(true);
+              // Bell history is disabled; COD approval remains handled above.
             }}
             style={styles.bell}
             accessibilityRole="button"
-            accessibilityLabel={
+    accessibilityLabel={
               showBellBadge
                 ? awaitingCount > 0
                   ? `Notifications, ${awaitingCount} packages awaiting you`
