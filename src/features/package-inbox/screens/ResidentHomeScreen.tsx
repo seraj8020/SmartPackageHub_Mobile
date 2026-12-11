@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -26,8 +25,8 @@ import {
   setCachedResidentPackages,
 } from "@/features/package-inbox/services/residentPackageCache";
 import {
-  loadOverdueCollectionDismissedAt,
-  saveOverdueCollectionDismissedAt,
+  dismissOverdueReminders,
+  loadDueOverdueReminderIds,
 } from "@/features/package-inbox/services/overdueCollectionReminder";
 import {
   isResidentAwaitingPackage,
@@ -48,19 +47,6 @@ import {
 } from "@/shared/utils/greeting";
 
 type InboxNavigation = NativeStackNavigationProp<ResidentStackParamList, "Packages">;
-const OVERDUE_REMINDER_INTERVAL_MS = 24 * 60 * 60 * 1000;
-
-function isOverdueReminderDue(
-  assignedAt: number,
-  dismissedAt: number,
-  now: number,
-): boolean {
-  const elapsedMs = now - assignedAt;
-  if (elapsedMs < OVERDUE_REMINDER_INTERVAL_MS) return false;
-  const elapsedIntervals = Math.floor(elapsedMs / OVERDUE_REMINDER_INTERVAL_MS);
-  const currentReminderAt = assignedAt + elapsedIntervals * OVERDUE_REMINDER_INTERVAL_MS;
-  return dismissedAt < currentReminderAt;
-}
 
 export function ResidentHomeScreen() {
   const navigation = useNavigation<InboxNavigation>();
@@ -72,11 +58,8 @@ export function ResidentHomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dismissedCodIds, setDismissedCodIds] = useState<Set<string>>(new Set());
-  const [overdueDismissedAtByPackage, setOverdueDismissedAtByPackage] =
-    useState<Record<string, number>>({});
-  const [overdueDismissalLoadedFor, setOverdueDismissalLoadedFor] =
-    useState<string | null>(null);
-  const [overdueDismissalRetry, setOverdueDismissalRetry] = useState(0);
+  const [dueOverdueIds, setDueOverdueIds] = useState<Set<string>>(new Set());
+  const [overdueCheckTick, setOverdueCheckTick] = useState(0);
   const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
 
   const inboxPackages = useMemo(
@@ -107,28 +90,23 @@ export function ResidentHomeScreen() {
       (pkg.status ?? "Received") === "Received",
   ).length;
 
-  const overduePackages = useMemo(() => {
-    const cutoff = Date.now() - OVERDUE_REMINDER_INTERVAL_MS;
-    return packages.filter((pkg) => {
-      if ((pkg.status ?? "Received") !== "Shelved") return false;
-      const assigned = Date.parse(pkg.shelfAssignedAtUtc ?? pkg.receivedAt);
-      return Number.isFinite(assigned) && assigned <= cutoff;
-    });
-  }, [packages]);
-  const dueOverduePackages = useMemo(() => {
-    const now = Date.now();
-    return overduePackages.filter((pkg) => {
-      const assigned = Date.parse(pkg.shelfAssignedAtUtc ?? pkg.receivedAt);
-      return Number.isFinite(assigned) &&
-        isOverdueReminderDue(
-          assigned,
-          overdueDismissedAtByPackage[pkg.id] ?? 0,
-          now,
-        );
-    });
-  }, [overduePackages, overdueDismissedAtByPackage]);
-  const showOverdueDialog =
-    overdueDismissalLoadedFor === session?.residentId && dueOverduePackages.length > 0;
+  // Re-check due reminders when the set of waiting packages changes (not on every poll).
+  const shelvedKey = useMemo(
+    () =>
+      packages
+        .filter((pkg) => pkg.status === "Shelved")
+        .map((pkg) => pkg.id)
+        .sort()
+        .join(","),
+    [packages],
+  );
+  const dueOverduePackages = useMemo(
+    () => packages.filter((pkg) => pkg.status === "Shelved" && dueOverdueIds.has(pkg.id)),
+    [packages, dueOverdueIds],
+  );
+  // One modal at a time: the COD approval pop-up wins; the reminder shows once it closes.
+  // Independent of the CashOnDelivery flag — with COD off, pendingCod is always null.
+  const showOverdueDialog = !pendingCod && dueOverduePackages.length > 0;
 
   // Bell badge: same open set as the inbox list (API drops Delivered).
   const awaitingCount = packages.filter(isResidentAwaitingPackage).length;
@@ -192,35 +170,26 @@ export function ResidentHomeScreen() {
 
   useEffect(() => {
     const residentId = session?.residentId;
-    if (!residentId) return;
+    if (!residentId || !shelvedKey) {
+      setDueOverdueIds(new Set());
+      return undefined;
+    }
 
     let active = true;
-    setOverdueDismissalLoadedFor(null);
-    setOverdueDismissedAtByPackage({});
-    void loadOverdueCollectionDismissedAt(residentId)
-      .then((timestamp) => {
-        if (!active) return;
-        setOverdueDismissedAtByPackage(timestamp);
-        setOverdueDismissalLoadedFor(residentId);
-      })
-      .catch((cause) => {
-        if (!active) return;
-        Alert.alert(
-          "Reminders unavailable",
-          cause instanceof Error
-            ? cause.message
-            : "The overdue reminder schedule could not be loaded.",
-          [{
-            text: "Retry",
-            onPress: () => setOverdueDismissalRetry((value) => value + 1),
-          }],
-        );
-      });
-
+    void loadDueOverdueReminderIds(residentId).then((ids) => {
+      if (active) setDueOverdueIds(ids);
+    });
     return () => {
       active = false;
     };
-  }, [session?.residentId, overdueDismissalRetry]);
+  }, [session?.residentId, shelvedKey, overdueCheckTick]);
+
+  useFocusEffect(
+    useCallback(() => {
+      // Picks up the next daily reminder slot when the resident returns to Home.
+      setOverdueCheckTick((value) => value + 1);
+    }, []),
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -253,23 +222,12 @@ export function ResidentHomeScreen() {
       {showOverdueDialog ? (
         <OverdueCollectionDialog
           packages={dueOverduePackages}
-          onDismiss={async () => {
+          onDismiss={() => {
+            const ids = dueOverduePackages.map((pkg) => pkg.id);
+            // Close immediately; saving is best-effort and logged on failure.
+            setDueOverdueIds(new Set());
             const residentId = session?.residentId;
-            if (!residentId) return;
-            try {
-              const saved = await saveOverdueCollectionDismissedAt(
-                residentId,
-                dueOverduePackages.map((pkg) => pkg.id),
-              );
-              setOverdueDismissedAtByPackage((current) => ({ ...current, ...saved }));
-            } catch (cause) {
-              Alert.alert(
-                "Reminder setting not saved",
-                cause instanceof Error
-                  ? cause.message
-                  : "The overdue reminder may appear again on another device.",
-              );
-            }
+            if (residentId) void dismissOverdueReminders(residentId, ids);
           }}
         />
       ) : null}

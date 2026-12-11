@@ -3,25 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { HubPackage } from "@/shared/services/packageApi";
 import { colors } from "@/shared/theme/colors";
 
-const REMINDER_INTERVAL_MS = 24 * 60 * 60 * 1000;
-
 type Props = { packages: HubPackage[]; onDismiss: () => void };
-
-function formatLastScheduledReminder(pkg: HubPackage): string {
-  const assignedAt = Date.parse(pkg.shelfAssignedAtUtc ?? pkg.receivedAt);
-  if (!Number.isFinite(assignedAt)) return "Unavailable";
-
-  const intervals = Math.floor((Date.now() - assignedAt) / REMINDER_INTERVAL_MS);
-  if (intervals < 1) return "Unavailable";
-
-  return new Date(assignedAt + intervals * REMINDER_INTERVAL_MS).toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 export function OverdueCollectionDialog({ packages, onDismiss }: Props) {
   return (
@@ -32,19 +14,17 @@ export function OverdueCollectionDialog({ packages, onDismiss }: Props) {
             <View style={styles.icon}><Ionicons name="cube-outline" size={19} color={colors.primary} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>Packages waiting for collection</Text>
-              <Text style={styles.body}>These packages have been waiting at the hub for more than 24 hours.</Text>
+              <Text style={styles.body}>
+                {packages.length === 1 ? "This package is" : "These packages are"} still at the hub. Please collect{" "}
+                {packages.length === 1 ? "it" : "them"} from the hub desk.
+              </Text>
             </View>
           </View>
           <View style={styles.list}>
             {packages.map((pkg) => (
-              <View key={pkg.id} style={styles.packageItem}>
-                <Text style={styles.item}>
-                  • {pkg.courier} / {pkg.pkgNumber ?? pkg.tracking}{pkg.shelfCode ? ` · shelf ${pkg.shelfCode}` : ""}
-                </Text>
-                <Text style={styles.reminderTime}>
-                  Most recent reminder scheduled: {formatLastScheduledReminder(pkg)}
-                </Text>
-              </View>
+              <Text key={pkg.id} style={styles.item}>
+                • {pkg.courier} / {pkg.pkgNumber ?? pkg.tracking}{pkg.shelfCode ? ` · shelf ${pkg.shelfCode}` : ""}
+              </Text>
             ))}
           </View>
           <Pressable onPress={onDismiss} style={styles.close}><Text style={styles.closeText}>Close</Text></Pressable>
@@ -62,9 +42,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 14, fontWeight: "800", color: colors.primary },
   body: { marginTop: 4, fontSize: 12, color: colors.textMuted, lineHeight: 17 },
   list: { marginTop: 14, padding: 12, borderRadius: 12, backgroundColor: "#F9FAFB" },
-  packageItem: { marginBottom: 8 },
   item: { fontSize: 12, color: "#4B5563", lineHeight: 20 },
-  reminderTime: { marginLeft: 12, fontSize: 11, color: colors.textMuted, lineHeight: 16 },
   close: { marginTop: 14, paddingVertical: 12, borderRadius: 12, backgroundColor: colors.primary, alignItems: "center" },
   closeText: { color: "#fff", fontSize: 12, fontWeight: "800" },
 });
