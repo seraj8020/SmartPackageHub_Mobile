@@ -14,7 +14,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/app/navigation/types";
 import { resetToRoot } from "@/app/navigation/navigationHelpers";
 import { AuthMarketingShell } from "@/features/authentication/components/AuthMarketingShell";
-import { SESSION_DURATION_MS } from "@/features/authentication/models/auth.types";
+import { RESIDENT_SESSION_IDLE_MS } from "@/features/authentication/models/auth.types";
 import {
   requestResidentLoginOtp,
   verifyResidentLoginOtp,
@@ -172,7 +172,7 @@ export function ResidentOtpLoginScreen({ navigation }: Props) {
         phoneNumber: session.phoneNumber,
         towerWing: session.towerWing,
         flatNumber: session.flatNumber,
-        expiresAt: Date.now() + SESSION_DURATION_MS,
+        expiresAt: Date.now() + RESIDENT_SESSION_IDLE_MS,
       });
       resetToRoot(navigation, "ResidentApp");
     } catch (err) {

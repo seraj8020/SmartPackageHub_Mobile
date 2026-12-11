@@ -195,3 +195,15 @@ export async function verifyResidentLoginOtp(
     flatNumber: text("flatNumber", "FlatNumber") || undefined,
   };
 }
+
+/** Best effort: ends the server session; local sign-out proceeds even if this fails. */
+export async function logoutResident(): Promise<void> {
+  try {
+    await fetch(`${API}/auth/resident/logout`, {
+      method: "POST",
+      headers: await authHeaders(),
+    });
+  } catch (error) {
+    console.warn("[residentAuth] server logout failed", error);
+  }
+}

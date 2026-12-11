@@ -1,11 +1,14 @@
 import * as SecureStore from "expo-secure-store";
-import type {
-  ResidentSessionState,
-  StaffSessionState,
+import {
+  RESIDENT_SESSION_IDLE_MS,
+  type ResidentSessionState,
+  type StaffSessionState,
 } from "@/features/authentication/models/auth.types";
 
 const RESIDENT_KEY = "SPH_resident_session";
 const STAFF_KEY = "SPH_staff_session";
+/** Persist the slid expiry at most once a day so reads stay cheap. */
+const RESIDENT_SLIDE_WRITE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** In-memory session cache — SecureStore on every tap made return/home feel slow. */
 let memoryResident: ResidentSessionState | null | undefined;
@@ -36,9 +39,18 @@ function isStaffValid(session: StaffSessionState | null | undefined): session is
   return Boolean(session?.userId && session.expiresAt && session.expiresAt > Date.now());
 }
 
+function slideResidentExpiry(session: ResidentSessionState): ResidentSessionState {
+  const renewedAt = Date.now() + RESIDENT_SESSION_IDLE_MS;
+  if (renewedAt - session.expiresAt < RESIDENT_SLIDE_WRITE_INTERVAL_MS) return session;
+  const next = { ...session, expiresAt: renewedAt };
+  memoryResident = next;
+  void SecureStore.setItemAsync(RESIDENT_KEY, JSON.stringify(next)).catch(() => undefined);
+  return next;
+}
+
 export async function getResidentSession(): Promise<ResidentSessionState | null> {
   if (memoryResident !== undefined) {
-    if (isResidentValid(memoryResident)) return memoryResident;
+    if (isResidentValid(memoryResident)) return slideResidentExpiry(memoryResident);
     memoryResident = null;
     await SecureStore.deleteItemAsync(RESIDENT_KEY).catch(() => undefined);
     return null;
@@ -53,7 +65,7 @@ export async function getResidentSession(): Promise<ResidentSessionState | null>
         return null;
       }
       memoryResident = session;
-      return session;
+      return slideResidentExpiry(session);
     } finally {
       pendingResident = null;
     }

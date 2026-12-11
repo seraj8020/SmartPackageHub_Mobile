@@ -5,6 +5,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { ResidentStackParamList } from "@/app/navigation/types";
 import { resetToRoot } from "@/app/navigation/navigationHelpers";
 import type { ResidentSessionState } from "@/features/authentication/models/auth.types";
+import { logoutResident } from "@/features/authentication/services/residentAuthApi";
 import {
   clearResidentSession,
   getResidentSession,
@@ -116,6 +117,7 @@ export function ResidentHubHomeScreen() {
   const greeting = `${greetingForNow()}, ${firstNameFrom(session?.fullName ?? "there")}`;
 
   async function signOut() {
+    await logoutResident();
     await clearResidentSession();
     await tokenStorage.removeToken();
     resetToRoot(navigation, "Launch");
