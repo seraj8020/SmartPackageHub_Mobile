@@ -33,6 +33,11 @@ export interface RegisterResidentRequest {
   towerWing: string;
   flatNumber: string;
   phoneNumber: string;
+  coreServiceConsent: true;
+  marketingConsent: boolean;
+  noticeVersion: string;
+  policyVersion: string;
+  channel: "Mobile" | "Web";
 }
 
 export interface RegisteredResident {

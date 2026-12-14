@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Modal,
   Pressable,
   StyleSheet,
@@ -9,13 +10,16 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/app/navigation/types";
 import { AuthFormScreen } from "@/features/authentication/components/AuthFormScreen";
+import { ConsentTermsModal, NOTICE_VERSION, POLICY_VERSION } from "@/features/authentication/components/ConsentTermsModal";
 import type { RegisteredResident } from "@/features/authentication/models/auth.types";
 import { registerResident } from "@/features/authentication/services/residentAuthApi";
 import { getSocieties, type Society } from "@/shared/services/packageApi";
 import { colors } from "@/shared/theme/colors";
+import { PRIVACY_POLICY_URL } from "@/config/env";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ResidentRegister">;
 
@@ -47,6 +51,9 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
   const [societyPickerOpen, setSocietyPickerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [registered, setRegistered] = useState<RegisteredResident | null>(null);
+  const [coreConsent, setCoreConsent] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -81,6 +88,7 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
     if (!form.towerWing.trim()) missing.push("tower / wing");
     if (!form.flatNumber.trim()) missing.push("flat number");
     if (phoneNumber.length !== 10) missing.push("a valid 10-digit mobile number");
+    if (!coreConsent) missing.push("acceptance of the mailroom terms and privacy notice");
     if (missing.length > 0) {
       setError(`Please provide: ${missing.join(", ")}.`);
       return;
@@ -95,6 +103,11 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
         towerWing: form.towerWing.trim().toUpperCase(),
         flatNumber: form.flatNumber.trim().toUpperCase(),
         phoneNumber,
+        coreServiceConsent: true,
+        marketingConsent,
+        noticeVersion: NOTICE_VERSION,
+        policyVersion: POLICY_VERSION,
+        channel: "Mobile",
       });
       setRegistered(resident);
     } catch (cause) {
@@ -210,6 +223,32 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
         All fields are required. Your mobile number receives package updates and pickup codes.
       </Text>
 
+      <View style={styles.consentRow}>
+        <Pressable
+          onPress={() => setCoreConsent((current) => !current)}
+          disabled={submitting}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: coreConsent }}
+          hitSlop={6}
+        >
+          <ConsentCheckbox checked={coreConsent} />
+        </Pressable>
+        <Text style={styles.consentText}>
+          <Text onPress={() => !submitting && setCoreConsent((current) => !current)}>
+            I accept the required mailroom/service processing in the{" "}
+          </Text>
+          <Text style={styles.consentLink} onPress={() => setTermsOpen(true)}>
+            Terms & Conditions and Privacy Notice
+          </Text>
+          .
+        </Text>
+      </View>
+      <Text style={styles.consentHint}>This is required to create and use a parcel-service account.</Text>
+
+      <Pressable style={styles.consentRow} onPress={() => setMarketingConsent((current) => !current)} disabled={submitting} accessibilityRole="checkbox" accessibilityState={{ checked: marketingConsent }}>
+        <ConsentCheckbox checked={marketingConsent} />
+        <Text style={styles.consentText}>I would like optional service updates and marketing from SPH.</Text>
+      </Pressable>
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <Pressable
@@ -274,8 +313,21 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
           </View>
         </View>
       </Modal>
+      <ConsentTermsModal
+        visible={termsOpen}
+        onClose={() => setTermsOpen(false)}
+        onOpenPrivacyPolicy={() => {
+          Linking.openURL(PRIVACY_POLICY_URL).catch(() => {
+            setError("Unable to open the privacy policy link.");
+          });
+        }}
+      />
     </AuthFormScreen>
   );
+}
+
+function ConsentCheckbox({ checked }: { checked: boolean }) {
+  return <View style={[styles.checkbox, checked && styles.checkboxChecked]}>{checked ? <Ionicons name="checkmark" size={14} color="#fff" /> : null}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -319,6 +371,12 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   footerNote: { color: colors.textMuted, fontSize: 11, lineHeight: 16 },
+  consentRow: { flexDirection: "row", gap: 10, alignItems: "flex-start", marginTop: 4 },
+  checkbox: { width: 21, height: 21, borderWidth: 1.5, borderColor: colors.border, borderRadius: 5, alignItems: "center", justifyContent: "center", marginTop: 1 },
+  checkboxChecked: { backgroundColor: colors.primary, borderColor: colors.primary },
+  consentText: { flex: 1, color: colors.text, fontSize: 12, lineHeight: 18 },
+  consentLink: { color: colors.primary, fontWeight: "700", textDecorationLine: "underline" },
+  consentHint: { color: colors.textMuted, fontSize: 11, marginLeft: 31, marginTop: -5 },
   error: { color: colors.danger, fontSize: 13 },
   button: {
     backgroundColor: colors.primary,
