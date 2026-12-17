@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentProfile } from "@/features/authentication/services/residentAuthApi";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
+import { submitErasureRequest, type ResidentErasureRequest } from "@/features/package-inbox/services/residentErasureApi";
 import type {
   SupportCategoryId,
   SupportFaqItem,
@@ -77,6 +78,7 @@ export function ResidentSupportScreen() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [statusPickerOpen, setStatusPickerOpen] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState<SupportTicket | null>(null);
+  const [duplicateErasureRequest, setDuplicateErasureRequest] = useState<ResidentErasureRequest | null>(null);
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [urgencyPickerOpen, setUrgencyPickerOpen] = useState(false);
   const [subject, setSubject] = useState("");
@@ -204,6 +206,7 @@ export function ResidentSupportScreen() {
   }
 
   async function submitRequest() {
+    const isErasureRequest = categoryId === "data_erasure";
     const cleanSubject = subject.trim();
     const cleanMessage = message.trim();
     if (cleanSubject.length < 2) {
@@ -218,6 +221,22 @@ export function ResidentSupportScreen() {
     setBusy(true);
     setError(null);
     try {
+      if (isErasureRequest) {
+        const request = await submitErasureRequest({ subject: cleanSubject, urgency, message: cleanMessage });
+        if (request.alreadyExists) {
+          setComposerOpen(false);
+          setDuplicateErasureRequest(request);
+          return;
+        }
+        if (request.supportTicket) {
+          setTickets((current) => [request.supportTicket!, ...current.filter((row) => row.id !== request.supportTicket!.id)]);
+        }
+        setComposerOpen(false);
+        setSubject("");
+        setMessage("");
+        return;
+      }
+
       const session = await getResidentSession();
       if (!session) {
         setError("Your session has expired. Please sign in again.");
@@ -432,16 +451,6 @@ export function ResidentSupportScreen() {
             </View>
 
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-              <Text style={styles.label}>Subject</Text>
-              <TextInput
-                style={styles.input}
-                value={subject}
-                onChangeText={setSubject}
-                placeholder="Short summary"
-                placeholderTextColor="#9CA3AF"
-                editable={!busy}
-              />
-
               <Text style={styles.label}>Category</Text>
               <Pressable
                 style={[styles.input, styles.dropdown]}
@@ -452,6 +461,16 @@ export function ResidentSupportScreen() {
                 <Text style={styles.dropdownValue}>{category.label}</Text>
                 <Ionicons name="chevron-down" size={16} color={colors.textMuted} />
               </Pressable>
+
+              <Text style={styles.label}>Subject</Text>
+              <TextInput
+                style={styles.input}
+                value={subject}
+                onChangeText={setSubject}
+                placeholder="Short summary"
+                placeholderTextColor="#9CA3AF"
+                editable={!busy}
+              />
 
               <Text style={styles.label}>Urgency</Text>
               <Pressable
@@ -475,7 +494,6 @@ export function ResidentSupportScreen() {
                 textAlignVertical="top"
                 editable={!busy}
               />
-
               {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
               <Pressable
@@ -626,6 +644,48 @@ export function ResidentSupportScreen() {
             })}
           </View>
         </Pressable>
+      </Modal>
+
+      <Modal
+        visible={duplicateErasureRequest !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDuplicateErasureRequest(null)}
+      >
+        <View style={styles.duplicateBackdrop}>
+          <View style={styles.duplicateCard}>
+            <View style={styles.duplicateIcon}>
+              <Ionicons name="checkmark-circle" size={28} color="#047857" />
+            </View>
+            <Text style={styles.duplicateTitle}>Deletion request already exists</Text>
+            <Text style={styles.duplicateBody}>
+              We found an existing request for your account, so we didn’t create another ticket.
+            </Text>
+            {duplicateErasureRequest?.supportTicket?.referenceCode ? (
+              <Text style={styles.duplicateReference}>Support reference {duplicateErasureRequest.supportTicket.referenceCode}</Text>
+            ) : null}
+            {duplicateErasureRequest ? (
+              <View style={styles.duplicateStatusBox}>
+                <Text style={styles.duplicateStatusLabel}>Current status</Text>
+                <Text style={styles.duplicateStatus}>{duplicateErasureRequest.status}</Text>
+                {duplicateErasureRequest.status === "Awaiting society approval" ? (
+                  <Text style={styles.duplicateBody}>The society admin is reviewing your request. The response SLA is paused during review.</Text>
+                ) : duplicateErasureRequest.status === "Retention" && duplicateErasureRequest.retentionEndsAtUtc ? (
+                  <Text style={styles.duplicateBody}>Your account is locked. Data is scheduled for deletion on {formatTicketWhen(duplicateErasureRequest.retentionEndsAtUtc)}.</Text>
+                ) : duplicateErasureRequest.decisionReason ? (
+                  <Text style={styles.duplicateBody}>{duplicateErasureRequest.decisionReason}</Text>
+                ) : null}
+              </View>
+            ) : null}
+            <Pressable
+              style={styles.duplicateCloseButton}
+              onPress={() => setDuplicateErasureRequest(null)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.duplicateCloseText}>Got it</Text>
+            </Pressable>
+          </View>
+        </View>
       </Modal>
     </View>
   );
@@ -889,4 +949,15 @@ const styles = StyleSheet.create({
   },
   submitButtonText: { color: "#fff", fontSize: 14, fontWeight: "700" },
   buttonDisabled: { opacity: 0.7 },
+  duplicateBackdrop: { flex: 1, backgroundColor: "rgba(15, 23, 42, 0.48)", justifyContent: "center", padding: 24 },
+  duplicateCard: { borderRadius: 20, backgroundColor: colors.surface, padding: 20, gap: 12, alignItems: "center" },
+  duplicateIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: "#D1FAE5", alignItems: "center", justifyContent: "center" },
+  duplicateTitle: { color: colors.text, fontSize: 18, fontWeight: "800", textAlign: "center" },
+  duplicateBody: { color: colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: "center" },
+  duplicateReference: { color: colors.primary, fontSize: 13, fontWeight: "700" },
+  duplicateStatusBox: { alignSelf: "stretch", borderRadius: 12, backgroundColor: "#F1F5F9", padding: 12, gap: 5 },
+  duplicateStatusLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.6 },
+  duplicateStatus: { color: colors.primary, fontSize: 14, fontWeight: "800" },
+  duplicateCloseButton: { minHeight: 46, alignSelf: "stretch", borderRadius: 12, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center", marginTop: 2 },
+  duplicateCloseText: { color: "#fff", fontSize: 14, fontWeight: "700" },
 });

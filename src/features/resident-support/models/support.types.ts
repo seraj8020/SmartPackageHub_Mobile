@@ -4,6 +4,7 @@ export type SupportCategoryId =
   | "return_help"
   | "vacation_hold"
   | "account"
+  | "data_erasure"
   | "other";
 
 export type SupportUrgency = "Low" | "Normal" | "High";

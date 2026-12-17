@@ -6,6 +6,7 @@ export const SUPPORT_CATEGORIES: SupportCategory[] = [
   { id: "return_help", label: "Return request" },
   { id: "vacation_hold", label: "Vacation hold" },
   { id: "account", label: "Account / flat details" },
+  { id: "data_erasure", label: "Delete account and data" },
   { id: "other", label: "Other" },
 ];
 
