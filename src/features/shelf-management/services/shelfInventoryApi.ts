@@ -74,9 +74,24 @@ export async function fetchShelfInventory(
       { headers: await authHeaders() },
     );
     if (!response.ok) {
-      throw new Error(`Unable to load shelf inventory (${response.status})`);
+      const body = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        Message?: string;
+        title?: string;
+        detail?: string;
+      };
+      throw new Error(
+        body.message ??
+          body.Message ??
+          body.detail ??
+          body.title ??
+          `Unable to load shelf inventory (${response.status})`,
+      );
     }
-    const rows = (await response.json()) as Array<Record<string, unknown>>;
+    const payload = await response.json();
+    const rows = Array.isArray(payload)
+      ? (payload as Array<Record<string, unknown>>)
+      : [];
     const value = rows.map(mapShelfInventoryRow);
     inventoryCache.set(societyId, { at: Date.now(), value });
     return value;

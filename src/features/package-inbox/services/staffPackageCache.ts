@@ -43,12 +43,20 @@ export function setCachedStaffPackages(societyId: string, packages: HubPackage[]
 }
 
 export function updateCachedStaffPackage(societyId: string, updatedPackage: HubPackage): void {
-  const packages = cache.get(societyId)?.packages;
-  if (!packages) return;
+  // Seed cache when empty so a just-confirmed intake still appears on Receive
+  // before the next society /packages refetch.
+  const packages = cache.get(societyId)?.packages ?? [];
   const exists = packages.some((pkg) => pkg.id === updatedPackage.id);
   setCachedStaffPackages(societyId, exists
     ? packages.map((pkg) => (pkg.id === updatedPackage.id ? updatedPackage : pkg))
     : [...packages, updatedPackage]);
+}
+
+/** Keep rows but force the next Receive/Shelf focus to hit the network. */
+export function markStaffPackagesCacheStale(societyId: string): void {
+  const entry = cache.get(societyId);
+  if (!entry) return;
+  cache.set(societyId, { ...entry, updatedAt: 0 });
 }
 
 export function removeCachedStaffPackage(societyId: string, packageId: string): void {

@@ -86,9 +86,11 @@ export function ResidentPackageDetailScreen({ route }: Props) {
   const [retryingArrival, setRetryingArrival] = useState(false);
   const [retryingDamage, setRetryingDamage] = useState(false);
   const [returnPhotoHeaders, setReturnPhotoHeaders] = useState<Record<string, string>>({});
+  const [ownerResidentId, setOwnerResidentId] = useState(pkg.residentId ?? "");
 
   const reloadDetail = useCallback(async (ownerId: string) => {
     const result = await getResidentPackageDetail(ownerId, pkg.id);
+    setOwnerResidentId(ownerId);
     setDetail(result);
     setArrivalUrl(result.arrivalPhotoUrl);
     setDamageUrl(result.damagePhotoUrl);
@@ -305,14 +307,25 @@ export function ResidentPackageDetailScreen({ route }: Props) {
               {current.returnNote ? <Text style={styles.note}>{current.returnNote}</Text> : null}
               {current.returnPhotos?.length ? (
                 <View style={styles.returnPhotos}>
-                  {current.returnPhotos.map((photo) => (
-                    <Image
-                      key={photo.id}
-                      source={{ uri: `${API}/residents/${encodeURIComponent(current.residentId ?? "")}/packages/${encodeURIComponent(current.id)}/return-photos/${encodeURIComponent(photo.id)}`, headers: returnPhotoHeaders }}
-                      style={styles.returnPhoto}
-                      accessibilityLabel="Return evidence photo"
-                    />
-                  ))}
+                  {current.returnPhotos.map((photo) => {
+                    const ownerId = ownerResidentId || current.residentId || "";
+                    const proxyUri = ownerId
+                      ? `${API}/residents/${encodeURIComponent(ownerId)}/packages/${encodeURIComponent(current.id)}/return-photos/${encodeURIComponent(photo.id)}`
+                      : "";
+                    const uri = photo.photoUrl || proxyUri;
+                    if (!uri) return null;
+                    return (
+                      <Image
+                        key={photo.id}
+                        source={{
+                          uri,
+                          ...(photo.photoUrl ? {} : { headers: returnPhotoHeaders }),
+                        }}
+                        style={styles.returnPhoto}
+                        accessibilityLabel="Return evidence photo"
+                      />
+                    );
+                  })}
                 </View>
               ) : null}
               {current.returnRequestedAt ? (

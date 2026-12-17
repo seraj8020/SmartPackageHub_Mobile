@@ -1,4 +1,4 @@
-import { API, authHeaders } from "@/shared/services/apiClient";
+import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
 import type {
   RegisteredResident,
   RegisterResidentRequest,
@@ -38,7 +38,7 @@ export async function getResidentProfile(residentId: string): Promise<ResidentPr
   if (pending) return pending;
 
   const request = (async () => {
-    const response = await fetch(`${API}/residents/${encodeURIComponent(residentId)}/profile`, {
+    const response = await apiFetch(`${API}/residents/${encodeURIComponent(residentId)}/profile`, {
       headers: await authHeaders(),
     });
     if (!response.ok) {
@@ -122,12 +122,20 @@ export async function registerResident(
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
       Message?: string;
+      title?: string;
+      detail?: string;
+      Detail?: string;
     };
     if (response.status === 409) {
       throw new Error("An account with this mobile number already exists.");
     }
     throw new Error(
-      body.message ?? body.Message ?? "We could not create your account. Please try again.",
+      body.message ??
+        body.Message ??
+        body.detail ??
+        body.Detail ??
+        body.title ??
+        "We could not create your account. Please try again.",
     );
   }
 

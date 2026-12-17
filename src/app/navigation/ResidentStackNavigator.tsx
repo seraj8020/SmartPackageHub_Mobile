@@ -7,6 +7,7 @@ import { ResidentHomeScreen } from "@/features/package-inbox/screens/ResidentHom
 import { ResidentPackageDetailScreen } from "@/features/package-inbox/screens/ResidentPackageDetailScreen";
 import { ResidentHistoryScreen } from "@/features/package-inbox/screens/ResidentHistoryScreen";
 import { ResidentProfileScreen } from "@/features/package-inbox/screens/ResidentProfileScreen";
+import { ResidentDataRightsScreen } from "@/features/package-inbox/screens/ResidentDataRightsScreen";
 import { DoorDeliverySlotScreen } from "@/features/delivery-slots/screens/DoorDeliverySlotScreen";
 import { AuthorizeCollectorScreen } from "@/features/authorized-collector/screens/AuthorizeCollectorScreen";
 import { VacationHoldScreen } from "@/features/vacation-hold/screens/VacationHoldScreen";
@@ -74,6 +75,11 @@ export function ResidentStackNavigator() {
         options={{ ...detailScreenOptions, headerShown: false, title: "Vacation" }}
       />
       <Stack.Screen name="Profile" component={ResidentProfileScreen} options={{ ...detailScreenOptions, title: "Profile" }} />
+      <Stack.Screen
+        name="DataRights"
+        component={ResidentDataRightsScreen}
+        options={{ ...detailScreenOptions, title: "Privacy & data", headerBackTitle: "Profile" }}
+      />
       <Stack.Screen
         name="Support"
         component={ResidentSupportScreen}

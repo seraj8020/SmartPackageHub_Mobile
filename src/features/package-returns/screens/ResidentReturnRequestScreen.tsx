@@ -105,13 +105,18 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     photos: ReturnPhotoUpload[];
     pickerPending: boolean;
   }>) => {
+    // Preserve pickerPending on autosave so Android activity recreation can
+    // still recover the in-flight camera/library result.
+    const previous = next?.pickerPending === undefined
+      ? await getReturnRequestDraft().catch(() => null)
+      : null;
     await saveReturnRequestDraft({
       packageId,
       packageLabel,
       reason: next?.reason ?? reason,
       note: next?.note ?? note,
       photos: next?.photos ?? photos,
-      pickerPending: next?.pickerPending ?? false,
+      pickerPending: next?.pickerPending ?? previous?.pickerPending ?? false,
     }).catch(() => undefined);
   }, [note, packageId, packageLabel, photos, reason]);
 

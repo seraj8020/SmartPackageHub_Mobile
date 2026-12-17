@@ -7,7 +7,8 @@ import { deleteTemporaryUploadFile } from "@/shared/utils/compressImageForUpload
 type Props = NativeStackScreenProps<ResidentStackParamList, "ReturnRequested">;
 
 export function ResidentReturnRequestedScreen({ navigation, route }: Props) {
-  const { temporaryPhotoUris } = route.params;
+  const { packageLabel, reasonLabel, note, photoUris, temporaryPhotoUris, photoUploadError } =
+    route.params;
 
   useEffect(() => {
     const temps = temporaryPhotoUris ?? [];
@@ -17,5 +18,14 @@ export function ResidentReturnRequestedScreen({ navigation, route }: Props) {
     };
   }, [temporaryPhotoUris]);
 
-  return <ReturnRequestedConfirm onBack={() => navigation.navigate("History")} />;
+  return (
+    <ReturnRequestedConfirm
+      packageLabel={packageLabel}
+      reasonLabel={reasonLabel}
+      note={note}
+      photoUris={photoUris}
+      photoUploadError={photoUploadError}
+      onBack={() => navigation.navigate("History")}
+    />
+  );
 }

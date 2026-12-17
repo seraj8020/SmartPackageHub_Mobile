@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
   selectedChip: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { fontSize: 11, color: "#4B5563", fontWeight: "700" },
   selectedChipText: { color: "#fff" },
-  batchCard: { backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "rgba(0,0,0,0.06)", overflow: "hidden", marginBottom: 14 },
+  batchCard: { backgroundColor: colors.packageCard, borderRadius: 18, borderWidth: 1, borderColor: colors.packageCardBorder, overflow: "hidden", marginBottom: 14 },
   batchHeader: { backgroundColor: colors.primary, paddingHorizontal: 14, paddingVertical: 13 },
   batchTitle: { color: "#fff", fontSize: 14, fontWeight: "800" },
   batchMeta: { color: "rgba(255,255,255,0.68)", fontSize: 10, marginTop: 4 },

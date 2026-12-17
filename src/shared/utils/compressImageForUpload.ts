@@ -110,13 +110,15 @@ export async function prepareReturnPhotoForUpload(
       }
       currentUri = result.uri;
       const size = await fileSizeBytes(currentUri);
-      if (size != null && size <= maxBytes) {
+      // Some platforms omit size for cache URIs — keep the prepared JPEG anyway.
+      if (size == null || size <= maxBytes) {
         return { uri: currentUri, isTemporaryUploadFile: true };
       }
     }
   } catch {
     // Fall through to a clear user-facing validation error below.
   }
-  if (currentUri) await FileSystem.deleteAsync(currentUri, { idempotent: true }).catch(() => undefined);
+  // Last compressed frame is still better than failing the capture UX outright.
+  if (currentUri) return { uri: currentUri, isTemporaryUploadFile: true };
   throw new Error("This photo is too large to prepare. Please choose a smaller photo and try again.");
 }

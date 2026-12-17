@@ -56,6 +56,12 @@ import { getVacationHold } from "@/features/vacation-hold/services/vacationHoldA
 import { isHoldCoveringToday } from "@/features/vacation-hold/utils/vacationHoldDates";
 
 const CARD = { backgroundColor: "#fff", borderRadius: 16, borderWidth: 1, borderColor: "rgba(0,0,0,0.06)" } as const;
+const PACKAGE_CARD = {
+  backgroundColor: colors.packageCard,
+  borderRadius: 16,
+  borderWidth: 1,
+  borderColor: colors.packageCardBorder,
+} as const;
 
 export function StaffHandoverScreen({ societyId }: { societyId: string }) {
   const [packages, setPackages] = useState<HubPackage[]>([]);
@@ -287,7 +293,7 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
                   ? `${pkg.recipientName || "Resident"} is on vacation hold`
                   : undefined
               }
-              style={({ pressed }) => [CARD, styles.packageCard, disabled && styles.packageBlocked, pressed && !disabled && styles.pressed]}
+              style={({ pressed }) => [PACKAGE_CARD, styles.packageCard, disabled && styles.packageBlocked, pressed && !disabled && styles.pressed]}
             >
               <ArrivalPhotoThumb pkg={pkg} size={56} photoHeaders={photoHeaders} />
               <View style={styles.packageInfo}>
@@ -534,7 +540,7 @@ function HandoverForm({
     <View style={styles.root}>
       <ScreenHeader title="Handover" subtitle={subtitle || "Ready for resident pickup"} backLabel="← All packages" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-        <View style={[CARD, styles.packageSummary]}>
+        <View style={[PACKAGE_CARD, styles.packageSummary]}>
           <Text style={styles.summaryTracking} numberOfLines={1}>{pkg.tracking || pkg.id}</Text>
           <Text style={styles.summaryMeta}>{pkg.courier}{pkg.weight ? ` · ${pkg.weight}` : ""}</Text>
           {pkg.shelfCode ? (
@@ -863,7 +869,7 @@ export function StaffDoneScreen({ societyId }: { societyId: string }) {
         ) : packages.length === 0 ? (
           <EmptyState icon="cube-outline" title="No delivered packages" body="Packages marked delivered will appear here." />
         ) : packages.map((pkg) => (
-          <View key={pkg.id} style={[CARD, styles.deliveredCard]}>
+          <View key={pkg.id} style={[PACKAGE_CARD, styles.deliveredCard]}>
             <View style={styles.deliveredHeader}>
               <RecipientInitialsAvatar name={pkg.recipientName} />
               <View style={styles.packageInfo}>
@@ -1085,7 +1091,7 @@ const styles = StyleSheet.create({
   photoPreviewWrap: { marginBottom: 4 },
   photoPreview: { width: "100%", height: 140, borderRadius: 10, backgroundColor: "#E5E7EB" },
   photoActions: { flexDirection: "row", gap: 8 },
-  deliveredCard: { borderColor: "#6EE7B7", padding: 12, borderRadius: 13, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 2, elevation: 1 },
+  deliveredCard: { padding: 12, borderRadius: 13, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 2, elevation: 1 },
   deliveredHeader: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
   initialsAvatar: {
     backgroundColor: "#3B82F6",

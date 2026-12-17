@@ -161,6 +161,12 @@ function statusOf(request: StaffPackageReturn): string {
   return request.status.replace(/^Return/, "").replace(/([a-z])([A-Z])/g, "$1 $2") || "Requested";
 }
 
+/** Pending hub work — once shelved, the package moves to On shelf → Returns. */
+function isPendingReturnWork(request: StaffPackageReturn): boolean {
+  const status = (request.status ?? "").trim().toLowerCase();
+  return status === "returnrequested" || status === "returnreceived";
+}
+
 type StaffReturnsScreenProps = {
   embedded?: boolean;
   onReturnsChanged?: () => void;
@@ -223,16 +229,18 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
       };
       shelfPicker.markAssigned(selectedShelfCode);
       shelfPicker.reload();
-      setReturns((current) => current.map((item) => item.id === updated.id ? updated : item));
+      // Shelved returns leave this queue and appear under On shelf → Returns.
+      setReturns((current) => current.filter((item) => item.id !== updated.id));
+      setSelected((current) => (current?.id === updated.id ? null : current));
       setShelfTarget(null);
       onReturnsChanged?.();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Unable to assign a return shelf.";
       setActionError(message);
       try {
-        const fresh = await getSocietyPackageReturns(societyId);
+        const fresh = (await getSocietyPackageReturns(societyId)).filter(isPendingReturnWork);
         setReturns(fresh);
-        setShelfTarget(fresh.find((item) => item.id === request.id) ?? request);
+        setShelfTarget(fresh.find((item) => item.id === request.id) ?? null);
       } catch { /* Keep the action error visible. */ }
     } finally {
       setActionBusy(false);
@@ -253,7 +261,7 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
       const message = cause instanceof Error ? cause.message : "Unable to mark this return as received.";
       setActionError(message);
       try {
-        const fresh = await getSocietyPackageReturns(societyId);
+        const fresh = (await getSocietyPackageReturns(societyId)).filter(isPendingReturnWork);
         setReturns(fresh);
         setSelected((current) => current ? fresh.find((item) => item.id === current.id) ?? current : current);
       } catch { /* Keep the action error visible. */ }
@@ -283,7 +291,8 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
     }
     setError(null);
     try {
-      setReturns(await getSocietyPackageReturns(id));
+      const rows = await getSocietyPackageReturns(id);
+      setReturns(rows.filter(isPendingReturnWork));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load return requests.");
     } finally {
@@ -436,7 +445,7 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
           <Text style={styles.title}>Returns</Text>
           <Text style={styles.count}>{returns.length} open</Text>
         </View>
-        <Text style={styles.subtitle}>Resident drop-off / collection</Text>
+        <Text style={styles.subtitle}>Receive at hub · assign return shelf</Text>
       </View> : null}
       {loading && returns.length === 0 ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 28 }} />
@@ -469,8 +478,10 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
           ListEmptyComponent={
             <View style={styles.stateBox}>
               <Ionicons name="return-down-back-outline" size={25} color="#9CA3AF" />
-              <Text style={styles.stateTitle}>No open return requests</Text>
-              <Text style={styles.stateBody}>New resident requests for this society will appear here.</Text>
+              <Text style={styles.stateTitle}>No returns waiting</Text>
+              <Text style={styles.stateBody}>
+                New resident requests appear here. After you assign a shelf, they move to On shelf → Returns.
+              </Text>
               {error ? <Text style={styles.errorInline}>{error}</Text> : null}
             </View>
           }

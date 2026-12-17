@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -22,6 +23,7 @@ import {
   type HistoryItem,
   type ResidentHistoryRange,
 } from "@/shared/services/packageApi";
+import { API, authTokenHeader } from "@/shared/services/apiClient";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
 import type { ResidentStackParamList } from "@/app/navigation/types";
@@ -91,6 +93,12 @@ export function ResidentHistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [residentId, setResidentId] = useState("");
+  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    void authTokenHeader().then(setPhotoHeaders).catch(() => setPhotoHeaders({}));
+  }, []);
 
   const load = useCallback(async (range?: ResidentHistoryRange, isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -99,9 +107,11 @@ export function ResidentHistoryScreen() {
       const session = await getResidentSession();
       if (!session) {
         setItems([]);
+        setResidentId("");
         setError("Your session has expired. Please sign in again.");
         return;
       }
+      setResidentId(session.residentId);
       const history = await getResidentHistory(session.residentId, range);
       setItems(history.sort((a, b) => (Date.parse(b.collectedAt) || 0) - (Date.parse(a.collectedAt) || 0)));
       appliedRangeRef.current = range;
@@ -300,6 +310,21 @@ export function ResidentHistoryScreen() {
                           {item.returnNote}
                         </Text>
                       ) : null}
+                      {item.returnPhotos?.length && residentId ? (
+                        <View style={styles.returnPhotos}>
+                          {item.returnPhotos.map((photo, photoIndex) => (
+                            <Image
+                              key={photo.id || `${item.packageId}-photo-${photoIndex}`}
+                              source={{
+                                uri: `${API}/residents/${encodeURIComponent(residentId)}/packages/${encodeURIComponent(item.packageId)}/return-photos/${encodeURIComponent(photo.id)}`,
+                                headers: photoHeaders,
+                              }}
+                              style={styles.returnPhoto}
+                              accessibilityLabel={`Return evidence photo ${photoIndex + 1}`}
+                            />
+                          ))}
+                        </View>
+                      ) : null}
                     </View>
                   ) : null}
                   <RequestReturnPanel
@@ -398,8 +423,8 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 13,
     borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.05)",
-    backgroundColor: colors.surface,
+    borderColor: colors.packageCardBorder,
+    backgroundColor: colors.packageCard,
   },
   statusIcon: {
     width: 32,
@@ -488,6 +513,8 @@ const styles = StyleSheet.create({
   },
   returnReason: { color: "#BE123C", fontSize: 12, fontWeight: "700" },
   returnNote: { marginTop: 4, color: "#9F1239", fontSize: 11, lineHeight: 15 },
+  returnPhotos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  returnPhoto: { width: 64, height: 64, borderRadius: 8, backgroundColor: "#FCE7F3" },
   requestedStatusIcon: { backgroundColor: "#FFF1F2" },
   empty: {
     alignItems: "center",

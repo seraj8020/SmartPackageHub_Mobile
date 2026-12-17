@@ -15,6 +15,7 @@ export type ResidentStackParamList = {
   History: undefined;
   Vacation: undefined;
   Profile: undefined;
+  DataRights: undefined;
   Support: undefined;
   DeliveryPreference: { pkg: HubPackage };
   PackageDetail: { pkg: HubPackage };
@@ -47,7 +48,10 @@ export type StaffStackParamList = {
   Home: undefined;
   Scan: undefined;
   Inbox: undefined;
+  /** Intake shelved + return packages already assigned a shelf. */
   Shelf: { section?: "intake" | "returns" } | undefined;
+  /** Resident return queue: receive at hub + assign return shelf (before On shelf). */
+  Returns: undefined;
   Map: undefined;
   Route: undefined;
   Hand: undefined;

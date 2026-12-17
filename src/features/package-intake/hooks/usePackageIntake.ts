@@ -23,6 +23,7 @@ import { useLabelScanner } from "@/features/package-intake/hooks/useLabelScanner
 import { useResidentMatching } from "@/features/package-intake/hooks/useResidentMatching";
 import { enqueueIntake } from "@/features/package-intake/services/intakeQueueDb";
 import { flushIntakeQueue } from "@/features/package-intake/services/intakeQueueSync";
+import { syncStaffCacheAfterIntake } from "@/features/package-intake/services/intakeCacheSync";
 
 function parsePositiveNumber(value: string): number | undefined {
   const n = Number(value);
@@ -309,6 +310,7 @@ export function usePackageIntake(options: {
         await uploadParcelPhoto(arrival.clientPhotoId, arrival.uri);
         if (alive.current) setPhotoState("Arrival photo saved");
         const result = await confirmIntake(payload);
+        syncStaffCacheAfterIntake(payload, result);
         scanner.stopCamera();
         setReceipt(result);
         // Confirm already links the photo. Re-link in the background if PackageImage is still missing.

@@ -323,6 +323,18 @@ export function ResidentProfileScreen() {
         </View>
 
         <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Privacy</Text>
+          <View style={styles.card}>
+            <LinkRow
+              icon="shield-checkmark-outline"
+              title="Privacy & data"
+              body="Request erase of your personal data"
+              onPress={() => navigation.navigate("DataRights")}
+            />
+          </View>
+        </View>
+
+        <View style={styles.section}>
           <Text style={styles.sectionTitle}>Help</Text>
           <View style={styles.card}>
             <LinkRow

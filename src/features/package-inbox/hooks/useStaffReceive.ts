@@ -33,11 +33,18 @@ export function useStaffReceive(societyId: string) {
   useEffect(() => subscribeToStaffPackages(societyId, setHubPackages), [societyId]);
 
   const [reloadPackages, setReloadPackages] = useState(0);
+  const wasFocusedRef = useRef(false);
   useEffect(() => {
-    if (!isFocused) return;
+    if (!isFocused) {
+      wasFocusedRef.current = false;
+      return;
+    }
     let mounted = true;
-    // Only the reload() bump forces network — returning to the tab respects TTL.
-    const forced = reloadPackages !== processedReloadRef.current;
+    // Pull-to-refresh / reload() or newly focusing the Receive/Shelf tab forces network
+    // so a package confirmed on Scan is not hidden behind a still-fresh empty cache.
+    const justFocused = !wasFocusedRef.current;
+    wasFocusedRef.current = true;
+    const forced = justFocused || reloadPackages !== processedReloadRef.current;
     processedReloadRef.current = reloadPackages;
 
     async function prepareThumbs(rows: HubPackage[], waitMs: number) {

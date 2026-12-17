@@ -5,6 +5,7 @@ import {
   uploadParcelPhoto,
   type ConfirmIntakePayload,
 } from "@/features/package-intake/services/intakeApi";
+import { syncStaffCacheAfterIntake } from "@/features/package-intake/services/intakeCacheSync";
 import {
   countPendingIntake,
   getLatestIntakeQueueError,
@@ -119,6 +120,9 @@ export async function flushIntakeQueue(options?: { force?: boolean }): Promise<{
           );
 
         if (result?.succeeded) {
+          if (result.intake) {
+            syncStaffCacheAfterIntake(item.payload, result.intake);
+          }
           await markIntakeSynced(item.id);
           continue;
         }
@@ -131,7 +135,8 @@ export async function flushIntakeQueue(options?: { force?: boolean }): Promise<{
       for (const item of payloads) {
         try {
           await ensureQueuedArrivalUploaded(item.payload);
-          await confirmIntake(item.payload);
+          const confirmed = await confirmIntake(item.payload);
+          syncStaffCacheAfterIntake(item.payload, confirmed);
           await markIntakeSynced(item.id);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Sync failed";

@@ -170,10 +170,10 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surface,
+    backgroundColor: colors.packageCard,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.05)",
+    borderColor: colors.packageCardBorder,
     padding: 10,
     marginBottom: 8,
     gap: 10,

@@ -51,7 +51,7 @@ export interface HubPackage {
   returnReason?: string;
   returnNote?: string;
   /** Resident-provided evidence for a return request; distinct from intake damage photos. */
-  returnPhotos?: Array<{ id: string }>;
+  returnPhotos?: Array<{ id: string; photoUrl?: string }>;
   returnRequestedAt?: string;
   isCod?: boolean;
   codAmount?: number;
@@ -121,6 +121,8 @@ export interface HistoryItem {
   returnReason?: string;
   returnNote?: string;
   returnRequestedAt?: string;
+  /** Resident return evidence photo ids for history card thumbnails. */
+  returnPhotos?: Array<{ id: string }>;
   /** Hub intake damage flag for history cards. */
   isDamaged?: boolean;
 }
@@ -453,10 +455,16 @@ export async function getResidentPackageDetail(
       mapped.returnNote ||
       undefined,
     returnPhotos: Array.isArray(returnPhotoRows)
-      ? returnPhotoRows.map((photo: unknown) => ({
-          id: textOf((photo ?? {}) as Record<string, unknown>, "id", "Id"),
-        })).filter((photo) => Boolean(photo.id))
+      ? returnPhotoRows.map((photo: unknown) => {
+          const row = (photo ?? {}) as Record<string, unknown>;
+          const photoUrl = textOf(row, "photoUrl", "PhotoUrl") || undefined;
+          return {
+            id: textOf(row, "id", "Id"),
+            ...(photoUrl ? { photoUrl } : {}),
+          };
+        }).filter((photo) => Boolean(photo.id))
       : mapped.returnPhotos,
+    residentId: mapped.residentId || residentId,
     returnRequestedAt:
       (yourReturn ? textOf(yourReturn, "requestedAtUtc", "RequestedAtUtc") : "") ||
       mapped.returnRequestedAt ||
@@ -613,6 +621,15 @@ export async function getResidentHistory(
       returnRequestedAt:
         textOf(row, "returnRequestedAtUtc", "ReturnRequestedAtUtc", "returnRequestedAt", "ReturnRequestedAt") ||
         undefined,
+      returnPhotos: (() => {
+        const ids = (row.returnPhotoIds ?? row.ReturnPhotoIds) as unknown;
+        if (!Array.isArray(ids)) return undefined;
+        return ids
+          .map((id) => ({
+            id: typeof id === "string" ? id.trim() : typeof id === "number" ? String(id) : "",
+          }))
+          .filter((photo) => Boolean(photo.id));
+      })(),
       isDamaged: row.isDamaged === true || row.IsDamaged === true,
       trackingNumber: textOf(row, "trackingNumber", "TrackingNumber") || undefined,
       courierAwb: textOf(row, "courierAwb", "CourierAwb", "awb", "Awb") || undefined,

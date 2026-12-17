@@ -20,6 +20,7 @@ import { invalidateDispatchedPackagesCache } from "@/features/package-handover/s
 import { getSocietyPackageReturns } from "@/features/package-returns/services/packageReturnApi";
 import {
   isRunnerRouteEligible,
+  isStaffOnShelf,
   isStaffOutForDelivery,
 } from "@/features/package-handover/utils/staffPackageCounts";
 import {
@@ -62,6 +63,7 @@ export function StaffHomeScreen() {
   const [dispatchedCount, setDispatchedCount] = useState(0);
   const [deliveredTodayCount, setDeliveredTodayCount] = useState(0);
   const [returnShelvedCount, setReturnShelvedCount] = useState(0);
+  const [openReturnsCount, setOpenReturnsCount] = useState(0);
 
   const societyId = session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
 
@@ -118,7 +120,20 @@ export function StaffHomeScreen() {
         returnRows: Awaited<ReturnType<typeof getSocietyPackageReturns>>,
       ) => {
         setDeliveredTodayCount(deliveredRows.filter((pkg) => isDeliveredToday(pkg)).length);
-        setReturnShelvedCount(returnRows.filter((item) => item.status === "ReturnShelved").length);
+        // Returns tile = still need receive / shelf assign (not yet on shelf).
+        setOpenReturnsCount(
+          returnRows.filter((item) => {
+            const status = (item.status ?? "").trim().toLowerCase();
+            return status === "returnrequested" || status === "returnreceived";
+          }).length,
+        );
+        // Fallback when society /packages omits ReturnShelved (older API).
+        setReturnShelvedCount(
+          returnRows.filter((item) => {
+            const status = (item.status ?? "").trim().toLowerCase();
+            return status === "returnshelved" || Boolean(item.shelfCode?.trim());
+          }).length,
+        );
       };
 
       // Fresh package cache: skip heavy society package/dispatched refetch; still refresh tile extras.
@@ -166,10 +181,15 @@ export function StaffHomeScreen() {
   );
 
   const receivedCount = useMemo(() => countByStatus(packages, "Received"), [packages]);
-  const shelvedCount = useMemo(
-    () => countByStatus(packages, "Shelved") + returnShelvedCount,
-    [packages, returnShelvedCount],
-  );
+  // Intake Shelved + return ReturnShelved (package list), plus any return-API
+  // shelved rows still missing from an older /packages response.
+  const shelvedCount = useMemo(() => {
+    const fromPackages = packages.filter(isStaffOnShelf);
+    const returnShelvedInPackages = fromPackages.filter(
+      (pkg) => (pkg.status ?? "").trim().toLowerCase() === "returnshelved",
+    ).length;
+    return fromPackages.length + Math.max(0, returnShelvedCount - returnShelvedInPackages);
+  }, [packages, returnShelvedCount]);
 
   async function signOut() {
     for (const id of new Set(session?.societyIds ?? [societyId])) {
@@ -207,7 +227,6 @@ export function StaffHomeScreen() {
         />
         <HubTile
           title="On shelf"
-          subtitle="Ready for door"
           icon="cube-outline"
           count={shelvedCount}
           onPress={() => navigation.navigate("Shelf")}
@@ -231,13 +250,22 @@ export function StaffHomeScreen() {
         />
       </HubTileRow>
 
-      <HubTile
-        wide
-        title="Shelf map"
-        subtitle="Find bay · tower · flat"
-        icon="grid-outline"
-        onPress={() => navigation.navigate("Map")}
-      />
+      <HubTileRow>
+        <HubTile
+          title="Returns"
+          subtitle="Receive · return shelf"
+          icon="return-down-back-outline"
+          count={openReturnsCount}
+          hasNotification={openReturnsCount > 0}
+          onPress={() => navigation.navigate("Returns")}
+        />
+        <HubTile
+          title="Shelf map"
+          subtitle="Find bay · tower"
+          icon="grid-outline"
+          onPress={() => navigation.navigate("Map")}
+        />
+      </HubTileRow>
 
       <HubTile
         wide

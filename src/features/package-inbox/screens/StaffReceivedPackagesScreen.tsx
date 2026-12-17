@@ -581,10 +581,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.packageCard,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.05)",
+    borderColor: colors.packageCardBorder,
     padding: 12,
     marginBottom: 10,
   },
