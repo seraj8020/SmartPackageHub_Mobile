@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -55,7 +55,7 @@ export function ShelfInventoryScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true);
     setError("");
     try {
@@ -64,17 +64,21 @@ export function ShelfInventoryScreen() {
         resetToRoot(navigation, "StaffLogin");
         return;
       }
-      try {
-        const societies = await getSocieties();
-        const match = societies.find((item) => item.id === stored.primarySocietyId);
-        setSocietyName(match?.name ?? "");
-      } catch {
-        setSocietyName("");
-      }
 
       const societyId = stored.primarySocietyId ?? stored.societyIds?.[0];
+      // Society name is heading-only — never block inventory on it (tab header may already cache it).
+      if (!societyName) {
+        void getSocieties()
+          .then((societies) => {
+            const match = societies.find((item) => item.id === stored.primarySocietyId);
+            setSocietyName(match?.name ?? "");
+          })
+          .catch(() => setSocietyName(""));
+      }
+
       if (societyId) {
-        const inventory = await fetchShelfInventory(societyId);
+        // Focus uses inventory TTL; pull-to-refresh / retry passes force.
+        const inventory = await fetchShelfInventory(societyId, { force });
         setItems(inventory);
         setSelectedId((current) =>
           current && inventory.some((shelf) => shelf.id === current || shelf.code === current)
@@ -87,11 +91,11 @@ export function ShelfInventoryScreen() {
     } finally {
       setLoading(false);
     }
-  }, [navigation]);
+  }, [navigation, societyName]);
 
   useFocusEffect(
     useCallback(() => {
-      void load();
+      void load(false);
     }, [load]),
   );
 
@@ -205,6 +209,165 @@ export function ShelfInventoryScreen() {
     });
   }, [selected, now, query]);
 
+  const listHeader = (
+    <>
+      <View style={styles.searchBox}>
+        <Ionicons name="search-outline" size={16} color="#94A3B8" />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search resident, AWB, courier, or shelf"
+          placeholderTextColor="#94A3B8"
+          style={styles.searchInput}
+          returnKeyType="search"
+        />
+      </View>
+      <View style={styles.filters}>
+        {(
+          [
+            { id: "all", label: "All" },
+            { id: "ambient", label: "Ambient" },
+            { id: "cold", label: "Cold" },
+          ] as const
+        ).map((item) => {
+          const active = filter === item.id;
+          return (
+            <Pressable
+              key={item.id}
+              style={[styles.filter, active && styles.filterActive]}
+              onPress={() => setFilter(item.id)}
+            >
+              <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {!loading && !error && !searching && rows.length > 0 ? (
+        <View style={styles.chipRow}>
+          {rows.map((item) => {
+            const active = row === item;
+            const label = shelfRowChipLabel(item, baseShelves);
+            return (
+              <Pressable
+                key={item}
+                onPress={() => setRow(item)}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {!loading && !error && !searching && aisles.length > 0 ? (
+        <View style={styles.chipRow}>
+          {aisles.map((item) => {
+            const active = aisle === item;
+            return (
+              <Pressable
+                key={item}
+                onPress={() => setAisle(item)}
+                style={[styles.rackChip, active && styles.rackChipActive]}
+              >
+                <Text style={[styles.rackChipText, active && styles.chipTextActive]}>
+                  Rack {item}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {!loading && !error ? (
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryText}>
+            {searching
+              ? `${visibleShelves.length} match${visibleShelves.length === 1 ? "" : "es"}`
+              : `${freeCount} free · ${occupiedCount} occupied`}
+          </Text>
+          {!searching ? (
+            <Pressable
+              onPress={() => setShowOccupied((value) => !value)}
+              hitSlop={8}
+              style={styles.toggle}
+            >
+              <Text style={styles.toggleText}>
+                {showOccupied ? "Hide occupied" : "Show occupied"}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {loading ? <ActivityIndicator style={styles.status} color={colors.primary} /> : null}
+      {!loading && error ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.error}>{error}</Text>
+          <Pressable onPress={() => void load(true)} style={styles.retryBtn}>
+            <Ionicons name="refresh-outline" size={14} color={colors.primary} />
+            <Text style={styles.retryText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </>
+  );
+
+  function renderListFooter() {
+    if (loading || error) return null;
+    return (
+      <>
+        {visibleShelves.length === 0 ? (
+          <Text style={styles.empty}>
+            {query.trim()
+              ? "No shelves match that search."
+              : showOccupied
+                ? "No shelves match this filter."
+                : "No free slots here. Show occupied, or pick another rack."}
+          </Text>
+        ) : null}
+        {selected ? (
+          <View style={styles.detailSection}>
+            {detailPackages.length === 0 ? (
+              <View style={styles.detailCard}>
+                <Text style={styles.detailTitle}>{selected.code}</Text>
+                <Text style={styles.detailEmpty}>
+                  {query.trim()
+                    ? "No packages on this shelf match the search."
+                    : selected.packageCount === 0
+                      ? "Slot is free — ready for intake."
+                      : "No shelved packages on this shelf."}
+                </Text>
+              </View>
+            ) : (
+              detailPackages.map((pkg) => {
+                const held = isHeld24h(pkg.receivedAt, now);
+                return (
+                  <View key={pkg.id || pkg.packageNumber} style={styles.detailCard}>
+                    <Text style={styles.detailTitle} numberOfLines={1}>
+                      {selected.code} · {pkg.residentName}
+                    </Text>
+                    <View style={styles.detailMetaRow}>
+                      <Text style={styles.detailMeta} numberOfLines={1}>
+                        {pkg.packageNumber} · {pkg.courier}
+                      </Text>
+                      {held ? (
+                        <Text style={styles.heldBadge}>Held {heldLabel(pkg.receivedAt, now)}</Text>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        ) : null}
+      </>
+    );
+  }
+
   return (
     <View style={styles.root}>
       <View style={styles.header}>
@@ -215,211 +378,59 @@ export function ShelfInventoryScreen() {
           {loading ? "" : ` · ${openCount} open`}
         </Text>
       </View>
-      <ScrollView
-        contentContainerStyle={styles.content}
+      <FlatList
+        data={loading || error ? [] : visibleShelves}
+        keyExtractor={(shelf) => shelf.id || shelf.code}
+        numColumns={4}
         keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+        columnWrapperStyle={styles.gridRow}
         refreshControl={
-          <RefreshControl refreshing={loading} onRefresh={() => void load()} />
+          <RefreshControl refreshing={loading} onRefresh={() => void load(true)} />
         }
-      >
-        <View style={styles.searchBox}>
-          <Ionicons name="search-outline" size={16} color="#94A3B8" />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search resident, AWB, courier, or shelf"
-            placeholderTextColor="#94A3B8"
-            style={styles.searchInput}
-            returnKeyType="search"
-          />
-        </View>
-        <View style={styles.filters}>
-          {(
-            [
-              { id: "all", label: "All" },
-              { id: "ambient", label: "Ambient" },
-              { id: "cold", label: "Cold" },
-            ] as const
-          ).map((item) => {
-            const active = filter === item.id;
-            return (
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={renderListFooter}
+        initialNumToRender={24}
+        maxToRenderPerBatch={24}
+        windowSize={7}
+        renderItem={({ item: shelf }) => {
+          const active =
+            selected != null && (shelf.id === selected.id || shelf.code === selected.code);
+          const badge = staffShelfBadge(shelf, now);
+          return (
+            <View style={styles.shelf}>
               <Pressable
-                key={item.id}
-                style={[styles.filter, active && styles.filterActive]}
-                onPress={() => setFilter(item.id)}
+                style={[
+                  styles.shelfInner,
+                  shelfToneStyle(badge.tone),
+                  active && styles.shelfSelected,
+                ]}
+                onPress={() => setSelectedId(shelf.id || shelf.code)}
               >
-                <Text style={[styles.filterText, active && styles.filterTextActive]}>
-                  {item.label}
+                <Text
+                  style={[
+                    styles.shelfCode,
+                    (badge.tone === "full" || badge.tone === "occupied") && styles.shelfCodeBusy,
+                    badge.tone === "empty" && styles.shelfCodeFree,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {shelf.code}
+                </Text>
+                <Text
+                  style={[
+                    styles.shelfBadge,
+                    (badge.tone === "full" || badge.tone === "occupied") && styles.shelfBadgeBusy,
+                    badge.tone === "empty" && styles.shelfBadgeFree,
+                  ]}
+                >
+                  {badge.label}
                 </Text>
               </Pressable>
-            );
-          })}
-        </View>
-
-        {!loading && !error && !searching && rows.length > 0 ? (
-          <View style={styles.chipRow}>
-            {rows.map((item) => {
-              const active = row === item;
-              const label = shelfRowChipLabel(item, baseShelves);
-              return (
-                <Pressable
-                  key={item}
-                  onPress={() => setRow(item)}
-                  style={[styles.chip, active && styles.chipActive]}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
-
-        {!loading && !error && !searching && aisles.length > 0 ? (
-          <View style={styles.chipRow}>
-            {aisles.map((item) => {
-              const active = aisle === item;
-              return (
-                <Pressable
-                  key={item}
-                  onPress={() => setAisle(item)}
-                  style={[styles.rackChip, active && styles.rackChipActive]}
-                >
-                  <Text style={[styles.rackChipText, active && styles.chipTextActive]}>
-                    Rack {item}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
-
-        {!loading && !error ? (
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryText}>
-              {searching
-                ? `${visibleShelves.length} match${visibleShelves.length === 1 ? "" : "es"}`
-                : `${freeCount} free · ${occupiedCount} occupied`}
-            </Text>
-            {!searching ? (
-              <Pressable
-                onPress={() => setShowOccupied((value) => !value)}
-                hitSlop={8}
-                style={styles.toggle}
-              >
-                <Text style={styles.toggleText}>
-                  {showOccupied ? "Hide occupied" : "Show occupied"}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-
-        {loading ? <ActivityIndicator style={styles.status} color={colors.primary} /> : null}
-        {!loading && error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.error}>{error}</Text>
-            <Pressable onPress={() => void load()} style={styles.retryBtn}>
-              <Ionicons name="refresh-outline" size={14} color={colors.primary} />
-              <Text style={styles.retryText}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {!loading && !error ? (
-          <>
-            <View style={styles.grid}>
-              {visibleShelves.map((shelf) => {
-                const active =
-                  selected != null &&
-                  (shelf.id === selected.id || shelf.code === selected.code);
-                const badge = staffShelfBadge(shelf, now);
-                return (
-                  <View key={shelf.id || shelf.code} style={styles.shelf}>
-                    <Pressable
-                      style={[
-                        styles.shelfInner,
-                        shelfToneStyle(badge.tone),
-                        active && styles.shelfSelected,
-                      ]}
-                      onPress={() => setSelectedId(shelf.id || shelf.code)}
-                    >
-                      <Text
-                        style={[
-                          styles.shelfCode,
-                          (badge.tone === "full" || badge.tone === "occupied") &&
-                            styles.shelfCodeBusy,
-                          badge.tone === "empty" && styles.shelfCodeFree,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {shelf.code}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.shelfBadge,
-                          (badge.tone === "full" || badge.tone === "occupied") &&
-                            styles.shelfBadgeBusy,
-                          badge.tone === "empty" && styles.shelfBadgeFree,
-                        ]}
-                      >
-                        {badge.label}
-                      </Text>
-                    </Pressable>
-                  </View>
-                );
-              })}
             </View>
-
-            {visibleShelves.length === 0 ? (
-              <Text style={styles.empty}>
-                {query.trim()
-                  ? "No shelves match that search."
-                  : showOccupied
-                    ? "No shelves match this filter."
-                    : "No free slots here. Show occupied, or pick another rack."}
-              </Text>
-            ) : null}
-
-            {selected ? (
-              <View style={styles.detailSection}>
-                {detailPackages.length === 0 ? (
-                  <View style={styles.detailCard}>
-                    <Text style={styles.detailTitle}>{selected.code}</Text>
-                    <Text style={styles.detailEmpty}>
-                      {query.trim()
-                        ? "No packages on this shelf match the search."
-                        : selected.packageCount === 0
-                          ? "Slot is free — ready for intake."
-                          : "No shelved packages on this shelf."}
-                    </Text>
-                  </View>
-                ) : (
-                  detailPackages.map((pkg) => {
-                    const held = isHeld24h(pkg.receivedAt, now);
-                    return (
-                      <View key={pkg.id || pkg.packageNumber} style={styles.detailCard}>
-                        <Text style={styles.detailTitle} numberOfLines={1}>
-                          {selected.code} · {pkg.residentName}
-                        </Text>
-                        <View style={styles.detailMetaRow}>
-                          <Text style={styles.detailMeta} numberOfLines={1}>
-                            {pkg.packageNumber} · {pkg.courier}
-                          </Text>
-                          {held ? (
-                            <Text style={styles.heldBadge}>
-                              Held {heldLabel(pkg.receivedAt, now)}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-                    );
-                  })
-                )}
-              </View>
-            ) : null}
-          </>
-        ) : null}
-      </ScrollView>
+          );
+        }}
+      />
     </View>
   );
 }
@@ -533,9 +544,7 @@ const styles = StyleSheet.create({
   },
   retryText: { color: colors.primary, fontSize: 12, fontWeight: "700" },
   empty: { color: "#9CA3AF", textAlign: "center", paddingVertical: 28, fontSize: 14 },
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+  gridRow: {
     marginHorizontal: -4,
   },
   shelf: {

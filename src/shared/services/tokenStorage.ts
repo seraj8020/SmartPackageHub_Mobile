@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { clearArrivalPhotoHeadersCache } from "@/shared/services/arrivalPhotoAuthCache";
 
 const TOKEN_KEY = "SPH_token";
 
@@ -32,10 +33,12 @@ export const tokenStorage = {
 
   async removeToken(): Promise<void> {
     memoryToken = null;
+    clearArrivalPhotoHeadersCache();
     await SecureStore.deleteItemAsync(TOKEN_KEY);
   },
 
   clearMemoryCache(): void {
     memoryToken = undefined;
+    clearArrivalPhotoHeadersCache();
   },
 };

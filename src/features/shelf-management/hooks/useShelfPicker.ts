@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchShelfInventory } from "@/features/shelf-management/services/shelfInventoryApi";
+import {
+  clearShelfInventoryCache,
+  fetchShelfInventory,
+} from "@/features/shelf-management/services/shelfInventoryApi";
 import {
   applyOptimisticAssign,
   toShelfPickerOption,
@@ -21,9 +24,16 @@ export function useShelfPicker(
   const [storageFilter, setStorageFilter] = useState<ShelfStorageFilter>("ambient");
   const [towerWing, setTowerWing] = useState<string | undefined>();
 
-  const reload = useCallback(() => {
+  /** Soft refresh — reuses in-memory inventory if still within TTL. */
+  const refresh = useCallback(() => {
     setReloadToken((value) => value + 1);
   }, []);
+
+  /** Hard refresh after shelf assign / admin changes — bypasses cache. */
+  const reload = useCallback(() => {
+    if (societyId) clearShelfInventoryCache(societyId);
+    setReloadToken((value) => value + 1);
+  }, [societyId]);
 
   useEffect(() => {
     let active = true;
@@ -129,6 +139,7 @@ export function useShelfPicker(
     optionsForPackage,
     findOption,
     markAssigned,
+    refresh,
     reload,
   };
 }

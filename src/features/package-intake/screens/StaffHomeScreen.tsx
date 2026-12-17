@@ -12,6 +12,7 @@ import {
 import {
   clearStaffPackagesCache,
   getCachedStaffPackages,
+  isStaffPackagesCacheFresh,
   setCachedStaffPackages,
   subscribeToStaffPackages,
 } from "@/features/package-inbox/services/staffPackageCache";
@@ -22,12 +23,15 @@ import {
   isStaffOutForDelivery,
 } from "@/features/package-handover/utils/staffPackageCounts";
 import {
+  clearSocietiesCache,
   getSocieties,
   getSocietyDeliveredPackages,
   getSocietyDispatchedPackages,
   getSocietyPackages,
   type HubPackage,
 } from "@/shared/services/packageApi";
+import { clearArrivalPhotoHeadersCache } from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import { clearShelfInventoryCache } from "@/features/shelf-management/services/shelfInventoryApi";
 import { tokenStorage } from "@/shared/services/tokenStorage";
 import { HubHomeLayout, HubTile, HubTileRow } from "@/shared/ui/hub/HubHomeLayout";
 import { hubColors } from "@/shared/ui/hub/hubTheme";
@@ -108,6 +112,31 @@ export function StaffHomeScreen() {
       if (cached) applyCounts(cached);
       const unsubscribe = subscribeToStaffPackages(societyId, applyCounts);
       let active = true;
+
+      const applyDeliveredAndReturns = (
+        deliveredRows: HubPackage[],
+        returnRows: Awaited<ReturnType<typeof getSocietyPackageReturns>>,
+      ) => {
+        setDeliveredTodayCount(deliveredRows.filter((pkg) => isDeliveredToday(pkg)).length);
+        setReturnShelvedCount(returnRows.filter((item) => item.status === "ReturnShelved").length);
+      };
+
+      // Fresh package cache: skip heavy society package/dispatched refetch; still refresh tile extras.
+      if (cached && isStaffPackagesCacheFresh(societyId)) {
+        void Promise.all([
+          getSocietyDeliveredPackages(societyId).catch(() => [] as HubPackage[]),
+          getSocietyPackageReturns(societyId).catch(() => []),
+        ])
+          .then(([deliveredRows, returnRows]) => {
+            if (active) applyDeliveredAndReturns(deliveredRows, returnRows);
+          })
+          .catch(() => undefined);
+        return () => {
+          active = false;
+          unsubscribe();
+        };
+      }
+
       // Society /packages used to omit Dispatched — still merge dedicated dispatched
       // + delivered endpoints so home tiles stay correct even before API deploy.
       void Promise.all([
@@ -126,8 +155,7 @@ export function StaffHomeScreen() {
           const merged = [...byId.values()];
           setCachedStaffPackages(societyId, merged);
           applyCounts(merged);
-          setDeliveredTodayCount(deliveredRows.filter((pkg) => isDeliveredToday(pkg)).length);
-          setReturnShelvedCount(returnRows.filter((item) => item.status === "ReturnShelved").length);
+          applyDeliveredAndReturns(deliveredRows, returnRows);
         })
         .catch(() => undefined);
       return () => {
@@ -150,6 +178,9 @@ export function StaffHomeScreen() {
         invalidateDispatchedPackagesCache(id);
       }
     }
+    clearSocietiesCache();
+    clearShelfInventoryCache();
+    clearArrivalPhotoHeadersCache();
     await clearStaffSession();
     await tokenStorage.removeToken();
     resetToRoot(navigation, "Launch");

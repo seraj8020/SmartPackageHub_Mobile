@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -9,7 +9,6 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback } from "react";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { resetToRoot } from "@/app/navigation/navigationHelpers";
@@ -24,7 +23,12 @@ import {
   startTowerRoute,
   type HubPackage,
 } from "@/shared/services/packageApi";
-import { updateCachedStaffPackage } from "@/features/package-inbox/services/staffPackageCache";
+import {
+  getCachedStaffPackages,
+  isStaffPackagesCacheFresh,
+  setCachedStaffPackages,
+  updateCachedStaffPackage,
+} from "@/features/package-inbox/services/staffPackageCache";
 import { upsertCachedDispatchedPackage } from "@/features/package-handover/services/handoverPackageCache";
 import { isRunnerRouteEligible } from "@/features/package-handover/utils/staffPackageCounts";
 import { colors } from "@/shared/theme/colors";
@@ -66,6 +70,8 @@ export function RunnerRouteScreen({ societyId: societyIdProp, runnerName: runner
         return;
       }
       setSession(stored);
+      // Heading-only — skip societies when we already resolved a name this session.
+      if (societyName !== "Society") return;
       try {
         const societies = await getSocieties();
         const match = societies.find((item) => item.id === (stored.primarySocietyId ?? stored.societyIds[0]));
@@ -75,7 +81,7 @@ export function RunnerRouteScreen({ societyId: societyIdProp, runnerName: runner
       }
     })();
     return () => { active = false; };
-  }, [navigation]));
+  }, [navigation, societyName]));
   const societyId = societyIdProp ?? session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
   const runnerName = runnerNameProp ?? session?.username ?? "Staff";
   const [packages, setPackages] = useState<HubPackage[]>([]);
@@ -89,6 +95,7 @@ export function RunnerRouteScreen({ societyId: societyIdProp, runnerName: runner
   const [startError, setStartError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const processedReloadRef = useRef(0);
   const [dispatched, setDispatched] = useState<HubPackage[]>([]);
 
   useFocusEffect(useCallback(() => {
@@ -100,16 +107,54 @@ export function RunnerRouteScreen({ societyId: societyIdProp, runnerName: runner
       setLoading(false);
       return () => { active = false; };
     }
-    setLoading(true);
     setLoadError(null);
+
+    const applyRows = (shelvedRows: HubPackage[], dispatchedRows: HubPackage[]) => {
+      setPackages(shelvedRows);
+      setDispatched(dispatchedRows);
+    };
+
+    // Soft path: reuse staff home / receive cache within TTL; pull-to-refresh bumps reloadKey.
+    const forced = reloadKey !== processedReloadRef.current;
+    processedReloadRef.current = reloadKey;
+    const cached = getCachedStaffPackages(societyId);
+    if (cached) {
+      applyRows(
+        cached,
+        cached.filter((pkg) => (pkg.status ?? "") === "Dispatched"),
+      );
+    }
+    if (!forced && cached && isStaffPackagesCacheFresh(societyId)) {
+      setLoading(false);
+      // Packages from cache; still refresh dispatched (Receive cache may omit them).
+      void getSocietyDispatchedPackages(societyId)
+        .then((dispatchedRows) => {
+          if (!active) return;
+          setDispatched(dispatchedRows);
+          const byId = new Map(cached.map((row) => [row.id, row]));
+          for (const row of dispatchedRows) {
+            byId.set(row.id, { ...row, status: row.status || "Dispatched" });
+          }
+          setCachedStaffPackages(societyId, [...byId.values()]);
+        })
+        .catch(() => undefined);
+      return () => { active = false; };
+    }
+
+    setLoading(!cached);
     void Promise.all([
       getSocietyPackages(societyId),
       getSocietyDispatchedPackages(societyId).catch(() => [] as HubPackage[]),
     ])
       .then(([shelvedRows, dispatchedRows]) => {
         if (!active) return;
-        setPackages(shelvedRows);
-        setDispatched(dispatchedRows);
+        const byId = new Map<string, HubPackage>();
+        for (const row of shelvedRows) byId.set(row.id, row);
+        for (const row of dispatchedRows) {
+          byId.set(row.id, { ...row, status: row.status || "Dispatched" });
+        }
+        setCachedStaffPackages(societyId, [...byId.values()]);
+        applyRows(shelvedRows, dispatchedRows);
       })
       .catch((error: unknown) => {
         if (active) setLoadError(error instanceof Error ? error.message : "Unable to load shelved packages.");

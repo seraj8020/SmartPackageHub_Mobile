@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -33,10 +33,15 @@ import {
   isResidentInboxPackage,
 } from "@/features/package-inbox/utils/residentPackageStatus";
 import {
-  arrivalPhotoRequestHeaders,
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  prefetchArrivalThumbs,
+  residentArrivalThumbUrl,
+  warmArrivalThumbs,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import {
   getResidentPackages,
   getSocieties,
-  residentArrivalPhotoProxyUrl,
   type HubPackage,
 } from "@/shared/services/packageApi";
 import { colors } from "@/shared/theme/colors";
@@ -60,7 +65,11 @@ export function ResidentHomeScreen() {
   const [dismissedCodIds, setDismissedCodIds] = useState<Set<string>>(new Set());
   const [dueOverdueIds, setDueOverdueIds] = useState<Set<string>>(new Set());
   const [overdueCheckTick, setOverdueCheckTick] = useState(0);
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
+  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(
+    () => getArrivalPhotoHeadersSync(),
+  );
+  const photoHeadersRef = useRef(photoHeaders);
+  photoHeadersRef.current = photoHeaders;
 
   const inboxPackages = useMemo(
     () =>
@@ -125,10 +134,30 @@ export function ResidentHomeScreen() {
         }
         setSession(stored);
 
+        const headersPromise = ensureArrivalPhotoHeaders();
         const cached = getCachedResidentPackages(stored.residentId);
         const cacheFresh = isResidentPackagesCacheFresh(stored.residentId);
-        // Stale-while-revalidate: show cache immediately, only spinner on cold start.
+
+        const syncThumbs = async (rows: HubPackage[], waitMs: number) => {
+          const urls = rows
+            .filter(isResidentInboxPackage)
+            .map((pkg) => residentArrivalThumbUrl(pkg, stored.residentId));
+          if (waitMs <= 0) {
+            const headers = await headersPromise;
+            setPhotoHeaders(headers);
+            void prefetchArrivalThumbs(urls, headers);
+            return headers;
+          }
+          const headers = await warmArrivalThumbs(urls, { maxWaitMs: waitMs });
+          setPhotoHeaders(headers);
+          return headers;
+        };
+
+        // Stale-while-revalidate: show cache once thumbs are warmed (short cap).
         if (cached && cached.length >= 0) {
+          if (!isRefresh) {
+            await syncThumbs(cached, photoHeadersRef.current ? 150 : 400);
+          }
           setPackages(cached);
           setLoading(false);
         } else if (!isRefresh) {
@@ -140,12 +169,22 @@ export function ResidentHomeScreen() {
           return;
         }
 
-        const [societies, pkgs] = await Promise.all([
-          getSocieties().catch(() => []),
+        // Society name is heading-only — do not refetch it on every COD/inbox poll.
+        if (!societyName) {
+          void getSocieties()
+            .then((societies) => {
+              const match = societies.find((item) => item.id === stored.societyId);
+              setSocietyName(match?.name ?? "");
+            })
+            .catch(() => undefined);
+        }
+
+        const [pkgs] = await Promise.all([
           getResidentPackages(stored.residentId),
+          headersPromise,
         ]);
-        const match = societies.find((item) => item.id === stored.societyId);
-        setSocietyName(match?.name ?? "");
+        // Polls should not stall on thumb prefetch; first paint may wait briefly.
+        await syncThumbs(pkgs, isRefresh ? 0 : 350);
         setPackages(pkgs);
         setCachedResidentPackages(stored.residentId, pkgs);
         setLoadError(null);
@@ -156,17 +195,8 @@ export function ResidentHomeScreen() {
         setRefreshing(false);
       }
     },
-    [navigation],
+    [navigation, societyName],
   );
-
-  useEffect(() => {
-    // Resolve auth headers once for all arrival thumbs on this screen.
-    void arrivalPhotoRequestHeaders(
-      residentArrivalPhotoProxyUrl("preload", "preload"),
-    )
-      .then(setPhotoHeaders)
-      .catch(() => undefined);
-  }, []);
 
   useEffect(() => {
     const residentId = session?.residentId;
@@ -193,10 +223,9 @@ export function ResidentHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      // Always revalidate on focus so a just-booked door slot shows immediately
-      // (cache may still be "fresh" from before booking).
-      void load(true);
-      // Single poller — faster while COD is pending, otherwise soft refresh.
+      // Soft focus — door booking upserts the resident package cache immediately.
+      void load(false);
+      // Poller still forces so COD / status changes land while the screen is open.
       const intervalMs = pendingCodCount > 0 ? 8000 : 20000;
       const timer = setInterval(() => {
         void load(true);

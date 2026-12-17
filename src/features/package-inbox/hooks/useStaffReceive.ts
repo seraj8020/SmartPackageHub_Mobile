@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsFocused } from "@react-navigation/native";
 import {
   dispatchPackage,
   getSocietyPackages,
   type HubPackage,
 } from "@/shared/services/packageApi";
+import {
+  staffArrivalThumbUrl,
+  warmArrivalThumbs,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
 import {
   STAFF_PACKAGES_CACHE_TTL_MS,
   getCachedStaffPackages,
@@ -24,6 +28,7 @@ export function useStaffReceive(societyId: string) {
   );
   const [loadingPackages, setLoadingPackages] = useState(false);
   const [packageLoadError, setPackageLoadError] = useState<string | null>(null);
+  const processedReloadRef = useRef(0);
 
   useEffect(() => subscribeToStaffPackages(societyId, setHubPackages), [societyId]);
 
@@ -31,6 +36,14 @@ export function useStaffReceive(societyId: string) {
   useEffect(() => {
     if (!isFocused) return;
     let mounted = true;
+    // Only the reload() bump forces network — returning to the tab respects TTL.
+    const forced = reloadPackages !== processedReloadRef.current;
+    processedReloadRef.current = reloadPackages;
+
+    async function prepareThumbs(rows: HubPackage[], waitMs: number) {
+      await warmArrivalThumbs(rows.map(staffArrivalThumbUrl), { maxWaitMs: waitMs });
+    }
+
     async function load(force: boolean, showSpinner: boolean) {
       if (!societyId) {
         setHubPackages([]);
@@ -40,7 +53,12 @@ export function useStaffReceive(societyId: string) {
       }
 
       const cachedPackages = getCachedStaffPackages(societyId);
-      if (cachedPackages) setHubPackages(cachedPackages);
+      if (cachedPackages) {
+        // Soft focus: short warm so cached rows and thumbs land together.
+        if (showSpinner) await prepareThumbs(cachedPackages, 200);
+        else void prepareThumbs(cachedPackages, 0);
+        if (mounted) setHubPackages(cachedPackages);
+      }
       if (!force && isStaffPackagesCacheFresh(societyId)) {
         setPackageLoadError(null);
         setLoadingPackages(false);
@@ -52,6 +70,9 @@ export function useStaffReceive(societyId: string) {
       try {
         const data = await getSocietyPackages(societyId);
         if (!mounted) return;
+        // First paint / pull-to-refresh: wait briefly so Image can start with row text.
+        await prepareThumbs(data, showSpinner ? 350 : 0);
+        if (!mounted) return;
         setCachedStaffPackages(societyId, data);
         setHubPackages(data);
       } catch (err) {
@@ -61,7 +82,7 @@ export function useStaffReceive(societyId: string) {
       }
     }
 
-    void load(reloadPackages > 0, true);
+    void load(forced, true);
     // Only poll while Receive/Shelf is focused — avoids background refetch fighting image loads.
     const timer = setInterval(() => void load(true, false), STAFF_PACKAGES_CACHE_TTL_MS);
     return () => { mounted = false; clearInterval(timer); };

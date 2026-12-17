@@ -10,4 +10,5 @@ export const API = `${API_BASE_URL}/api/v2`;
 
 /** Public, hosted policy. Override per deployment without rebuilding the API contract. */
 export const PRIVACY_POLICY_URL =
-  process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL ?? "https://smartpackagehub.com/privacy";
+  process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL ??
+  "https://smartpackagehub.com/privacy-policy.html";

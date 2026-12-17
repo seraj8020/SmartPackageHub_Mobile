@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import type { HubPackage } from "@/shared/services/packageApi";
 import {
-  arrivalPhotoRequestHeaders,
-  residentArrivalPhotoProxyUrl,
-  type HubPackage,
-} from "@/shared/services/packageApi";
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  residentArrivalThumbUrl,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
 
@@ -44,40 +45,27 @@ function preferenceChip(pkg: HubPackage): { text: string; styleKey: "violet" | "
 
 export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders, onPress }: Props) {
   const pref = preferenceChip(pkg);
-  const [photoUrl, setPhotoUrl] = useState<string | undefined>();
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(sharedHeaders);
+  // Derive URL on render so Image can mount in the same frame as package text.
+  const photoUrl = residentArrivalThumbUrl(pkg, residentId);
+  const syncHeaders = sharedHeaders ?? getArrivalPhotoHeadersSync();
+  const [localHeaders, setLocalHeaders] = useState<Record<string, string> | undefined>();
   const [photoFailed, setPhotoFailed] = useState(false);
+  const photoHeaders = syncHeaders ?? localHeaders;
 
   useEffect(() => {
-    let active = true;
     setPhotoFailed(false);
-    // Only fetch when we know a photo exists — avoids N×404s that slowed the inbox.
-    const url =
-      pkg.arrivalPhotoUrl ||
-      (pkg.hasArrivalPhoto && residentId && pkg.id
-        ? residentArrivalPhotoProxyUrl(residentId, pkg.id)
-        : undefined);
-    if (!url) {
-      setPhotoUrl(undefined);
-      setPhotoHeaders(undefined);
-      return;
-    }
-    // Prefer list-level headers; fall back once if parent has not resolved yet.
-    if (sharedHeaders) {
-      setPhotoUrl(url);
-      setPhotoHeaders(sharedHeaders);
-      return;
-    }
-    void (async () => {
-      const headers = await arrivalPhotoRequestHeaders(url);
-      if (!active) return;
-      setPhotoUrl(url);
-      setPhotoHeaders(headers);
-    })();
+  }, [pkg.id, pkg.arrivalPhotoUrl, pkg.hasArrivalPhoto, residentId]);
+
+  useEffect(() => {
+    if (!photoUrl || photoHeaders) return;
+    let active = true;
+    void ensureArrivalPhotoHeaders().then((headers) => {
+      if (active) setLocalHeaders(headers);
+    });
     return () => {
       active = false;
     };
-  }, [pkg.arrivalPhotoUrl, pkg.hasArrivalPhoto, pkg.id, residentId, sharedHeaders]);
+  }, [photoUrl, photoHeaders]);
 
   const tracking =
     (pkg.courierAwb?.trim() || pkg.tracking?.trim() || pkg.trackingNumber?.trim() || "").trim();
@@ -94,7 +82,7 @@ export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders,
   return (
     <Pressable style={styles.card} onPress={onPress}>
       <View style={styles.thumbWrap}>
-        {photoUrl && !photoFailed ? (
+        {photoUrl && photoHeaders && !photoFailed ? (
           <Image
             source={{ uri: photoUrl, headers: photoHeaders }}
             style={styles.thumb}
@@ -103,7 +91,11 @@ export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders,
           />
         ) : (
           <View style={[styles.thumb, styles.thumbPlaceholder]}>
-            <Ionicons name="cube-outline" size={28} color="#9CA3AF" />
+            <Ionicons
+              name={pkg.hasArrivalPhoto ? "image-outline" : "cube-outline"}
+              size={28}
+              color="#9CA3AF"
+            />
           </View>
         )}
       </View>

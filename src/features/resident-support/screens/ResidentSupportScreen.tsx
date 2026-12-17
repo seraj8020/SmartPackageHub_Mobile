@@ -33,7 +33,7 @@ import {
   SUPPORT_CATEGORIES,
   SUPPORT_URGENCIES,
 } from "@/features/resident-support/utils/supportContent";
-import { getSocieties, getSocietyById } from "@/shared/services/packageApi";
+import { getSocieties } from "@/shared/services/packageApi";
 import { colors } from "@/shared/theme/colors";
 
 function sameId(left?: string | null, right?: string | null): boolean {
@@ -146,9 +146,24 @@ export function ResidentSupportScreen() {
         return;
       }
 
-      const profile = await getResidentProfile(session.residentId).catch(() => null);
-      const resolvedResidentId = profile?.id?.trim() || session.residentId;
-      const resolvedSocietyId = profile?.societyId?.trim() || session.societyId;
+      // Session IDs are enough to start tickets/FAQs; profile fills display fields in parallel.
+      const sessionResidentId = session.residentId;
+      const sessionSocietyId = session.societyId;
+
+      const [profile, societies, supportConfig, rows, faqRows] = await Promise.all([
+        getResidentProfile(sessionResidentId).catch(() => null),
+        getSocieties().catch(() => []),
+        getResidentSupportConfig().catch(() => ({
+          supportEmail: SPH_SUPPORT_EMAIL,
+          supportPhone: undefined as string | undefined,
+        })),
+        listSupportRequests(sessionResidentId).catch(() => [] as SupportTicket[]),
+        listPublishedFaqs().catch(() => [] as SupportFaqItem[]),
+      ]);
+      void supportConfig;
+
+      const resolvedResidentId = profile?.id?.trim() || sessionResidentId;
+      const resolvedSocietyId = profile?.societyId?.trim() || sessionSocietyId;
 
       setResidentName(profile?.fullName?.trim() || session.fullName?.trim() || "Resident");
       setResidentId(resolvedResidentId);
@@ -157,28 +172,8 @@ export function ResidentSupportScreen() {
       setTowerWing(profile?.towerWing || session.towerWing);
       setFlatNumber(profile?.flatNumber || session.flatNumber);
 
-      const [societies, societyDetail, supportConfig, rows, faqRows] = await Promise.all([
-        getSocieties().catch(() => []),
-        getSocietyById(resolvedSocietyId).catch(() => null),
-        getResidentSupportConfig().catch(() => ({
-          supportEmail: SPH_SUPPORT_EMAIL,
-          supportPhone: undefined as string | undefined,
-        })),
-        listSupportRequests(resolvedResidentId).catch(() => [] as SupportTicket[]),
-        listPublishedFaqs().catch(() => [] as SupportFaqItem[]),
-      ]);
-      void supportConfig;
-
-      const match =
-        societies.find((row) => sameId(row.id, resolvedSocietyId)) ??
-        (societyDetail && sameId(societyDetail.id, resolvedSocietyId) ? societyDetail : null);
-
-      setSocietyName(
-        profile?.societyName?.trim() ||
-          match?.name?.trim() ||
-          societyDetail?.name?.trim() ||
-          "",
-      );
+      const match = societies.find((row) => sameId(row.id, resolvedSocietyId));
+      setSocietyName(profile?.societyName?.trim() || match?.name?.trim() || "");
       setTickets(rows);
       setFaqs(faqRows);
     } catch (cause) {

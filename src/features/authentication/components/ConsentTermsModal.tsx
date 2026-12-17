@@ -2,17 +2,29 @@ import { Ionicons } from "@expo/vector-icons";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { colors } from "@/shared/theme/colors";
 
-type Props = { visible: boolean; onClose: () => void; onOpenPrivacyPolicy: () => void };
+type Props = {
+  visible: boolean;
+  onClose: () => void;
+  onOpenPrivacyPolicy: () => void;
+  noticeVersion?: string;
+  policyVersion?: string;
+};
 
-export const NOTICE_VERSION = "2026-12-11";
-export const POLICY_VERSION = "2026-12-11";
+export const NOTICE_VERSION = "2026-12-14";
+export const POLICY_VERSION = "2026-12-14";
 
-export function ConsentTermsModal({ visible, onClose, onOpenPrivacyPolicy }: Props) {
+export function ConsentTermsModal({
+  visible,
+  onClose,
+  onOpenPrivacyPolicy,
+  noticeVersion = NOTICE_VERSION,
+  policyVersion = POLICY_VERSION,
+}: Props) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.container}>
         <View style={styles.header}>
-          <View><Text style={styles.title}>Privacy notice & terms</Text><Text style={styles.version}>Notice v{NOTICE_VERSION} · Policy v{POLICY_VERSION}</Text></View>
+          <View><Text style={styles.title}>Privacy notice & terms</Text><Text style={styles.version}>Notice v{noticeVersion} · Policy v{policyVersion}</Text></View>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close terms and conditions">
             <Ionicons name="close" size={26} color={colors.text} />
           </Pressable>

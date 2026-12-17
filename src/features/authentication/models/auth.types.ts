@@ -6,6 +6,7 @@ export interface ResidentLoginSession {
   phoneNumber?: string;
   towerWing?: string;
   flatNumber?: string;
+  consentRequired?: boolean;
 }
 
 export interface ResidentSessionState {
@@ -35,6 +36,7 @@ export interface RegisterResidentRequest {
   phoneNumber: string;
   coreServiceConsent: true;
   marketingConsent: boolean;
+  analyticsConsent: boolean;
   noticeVersion: string;
   policyVersion: string;
   channel: "Mobile" | "Web";

@@ -16,6 +16,7 @@ import type { RootStackParamList } from "@/app/navigation/types";
 import { AuthFormScreen } from "@/features/authentication/components/AuthFormScreen";
 import { ConsentTermsModal, NOTICE_VERSION, POLICY_VERSION } from "@/features/authentication/components/ConsentTermsModal";
 import type { RegisteredResident } from "@/features/authentication/models/auth.types";
+import { fetchConsentNotice } from "@/features/authentication/services/consentApi";
 import { registerResident } from "@/features/authentication/services/residentAuthApi";
 import { getSocieties, type Society } from "@/shared/services/packageApi";
 import { colors } from "@/shared/theme/colors";
@@ -52,8 +53,26 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [registered, setRegistered] = useState<RegisteredResident | null>(null);
   const [coreConsent, setCoreConsent] = useState(false);
-  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [analyticsConsent, setAnalyticsConsent] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
+  const [privacyPolicyUrl, setPrivacyPolicyUrl] = useState(PRIVACY_POLICY_URL);
+  const [noticeVersion, setNoticeVersion] = useState(NOTICE_VERSION);
+  const [policyVersion, setPolicyVersion] = useState(POLICY_VERSION);
+
+  useEffect(() => {
+    let active = true;
+    void fetchConsentNotice()
+      .then((notice) => {
+        if (!active) return;
+        if (notice.noticeVersion) setNoticeVersion(notice.noticeVersion);
+        if (notice.policyVersion) setPolicyVersion(notice.policyVersion);
+        if (notice.privacyPolicyUrl) setPrivacyPolicyUrl(notice.privacyPolicyUrl);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -104,9 +123,10 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
         flatNumber: form.flatNumber.trim().toUpperCase(),
         phoneNumber,
         coreServiceConsent: true,
-        marketingConsent,
-        noticeVersion: NOTICE_VERSION,
-        policyVersion: POLICY_VERSION,
+        marketingConsent: false,
+        analyticsConsent,
+        noticeVersion,
+        policyVersion,
         channel: "Mobile",
       });
       setRegistered(resident);
@@ -245,9 +265,9 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
       </View>
       <Text style={styles.consentHint}>This is required to create and use a parcel-service account.</Text>
 
-      <Pressable style={styles.consentRow} onPress={() => setMarketingConsent((current) => !current)} disabled={submitting} accessibilityRole="checkbox" accessibilityState={{ checked: marketingConsent }}>
-        <ConsentCheckbox checked={marketingConsent} />
-        <Text style={styles.consentText}>I would like optional service updates and marketing from SPH.</Text>
+      <Pressable style={styles.consentRow} onPress={() => setAnalyticsConsent((current) => !current)} disabled={submitting} accessibilityRole="checkbox" accessibilityState={{ checked: analyticsConsent }}>
+        <ConsentCheckbox checked={analyticsConsent} />
+        <Text style={styles.consentText}>I agree to optional analytics that help improve the SPH experience.</Text>
       </Pressable>
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
@@ -316,8 +336,10 @@ export function ResidentRegistrationScreen({ navigation }: Props) {
       <ConsentTermsModal
         visible={termsOpen}
         onClose={() => setTermsOpen(false)}
+        noticeVersion={noticeVersion}
+        policyVersion={policyVersion}
         onOpenPrivacyPolicy={() => {
-          Linking.openURL(PRIVACY_POLICY_URL).catch(() => {
+          Linking.openURL(privacyPolicyUrl).catch(() => {
             setError("Unable to open the privacy policy link.");
           });
         }}

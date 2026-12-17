@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import type { ResidentTabParamList } from "@/app/navigation/types";
@@ -5,6 +6,7 @@ import {
   SafeBottomTabBar,
   tabBarScreenOptions,
 } from "@/app/navigation/SafeBottomTabBar";
+import { ensureArrivalPhotoHeaders } from "@/features/package-inbox/services/arrivalPhotoHeaders";
 import { ResidentHomeScreen } from "@/features/package-inbox/screens/ResidentHomeScreen";
 import { ResidentHistoryScreen } from "@/features/package-inbox/screens/ResidentHistoryScreen";
 import { ResidentProfileScreen } from "@/features/package-inbox/screens/ResidentProfileScreen";
@@ -13,6 +15,10 @@ import { VacationHoldScreen } from "@/features/vacation-hold/screens/VacationHol
 const Tab = createBottomTabNavigator<ResidentTabParamList>();
 
 export function ResidentTabNavigator() {
+  useEffect(() => {
+    void ensureArrivalPhotoHeaders();
+  }, []);
+
   return (
     <Tab.Navigator
       backBehavior="history"

@@ -306,41 +306,69 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
   };
 }
 
+const SOCIETIES_CACHE_TTL_MS = 60_000;
+let societiesCache: { at: number; value: Society[] } | null = null;
+let societiesInFlight: Promise<Society[]> | null = null;
+
+/** Drop cached societies (e.g. after sign-out). */
+export function clearSocietiesCache(): void {
+  societiesCache = null;
+  societiesInFlight = null;
+}
+
 export async function getSocieties(): Promise<Society[]> {
-  const response = await apiFetch(`${API}/societies`, {
-    headers: await authHeaders(),
-  });
-  if (!response.ok) {
-    const err = (await response.json().catch(() => ({}))) as {
-      message?: string;
-      Message?: string;
-    };
-    throw new Error(err.message ?? err.Message ?? `Failed to fetch societies (${response.status})`);
+  const now = Date.now();
+  if (societiesCache && now - societiesCache.at < SOCIETIES_CACHE_TTL_MS) {
+    return societiesCache.value;
   }
-  const payload = (await response.json()) as unknown;
-  const rows = Array.isArray(payload)
-    ? payload
-    : Array.isArray((payload as { data?: unknown })?.data)
-      ? ((payload as { data: unknown[] }).data)
-      : [];
-  return rows
-    .map((row) => {
-      const record = (row ?? {}) as Record<string, unknown>;
-      const idRaw = record.id ?? record.Id;
-      const id =
-        typeof idRaw === "string"
-          ? idRaw.trim()
-          : idRaw != null
-            ? String(idRaw).trim()
-            : "";
-      return {
-        id,
-        name: textOf(record, "name", "Name") || "Society",
-        contactEmail: textOf(record, "contactEmail", "ContactEmail") || undefined,
-        phone: textOf(record, "phone", "Phone") || undefined,
-      };
-    })
-    .filter((society) => society.id.length > 0);
+  if (societiesInFlight) return societiesInFlight;
+
+  societiesInFlight = (async () => {
+    try {
+      const response = await apiFetch(`${API}/societies`, {
+        headers: await authHeaders(),
+      });
+      if (!response.ok) {
+        const err = (await response.json().catch(() => ({}))) as {
+          message?: string;
+          Message?: string;
+        };
+        throw new Error(
+          err.message ?? err.Message ?? `Failed to fetch societies (${response.status})`,
+        );
+      }
+      const payload = (await response.json()) as unknown;
+      const rows = Array.isArray(payload)
+        ? payload
+        : Array.isArray((payload as { data?: unknown })?.data)
+          ? (payload as { data: unknown[] }).data
+          : [];
+      const value = rows
+        .map((row) => {
+          const record = (row ?? {}) as Record<string, unknown>;
+          const idRaw = record.id ?? record.Id;
+          const id =
+            typeof idRaw === "string"
+              ? idRaw.trim()
+              : idRaw != null
+                ? String(idRaw).trim()
+                : "";
+          return {
+            id,
+            name: textOf(record, "name", "Name") || "Society",
+            contactEmail: textOf(record, "contactEmail", "ContactEmail") || undefined,
+            phone: textOf(record, "phone", "Phone") || undefined,
+          };
+        })
+        .filter((society) => society.id.length > 0);
+      societiesCache = { at: Date.now(), value };
+      return value;
+    } finally {
+      societiesInFlight = null;
+    }
+  })();
+
+  return societiesInFlight;
 }
 
 export async function getSocietyById(societyId: string): Promise<Society | null> {

@@ -16,13 +16,17 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "ex
 import { Ionicons } from "@expo/vector-icons";
 import { colors } from "@/shared/theme/colors";
 import {
-  arrivalPhotoRequestHeaders,
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  staffArrivalThumbUrl,
+  warmArrivalThumbs,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import {
   getSocietyDeliveredPackages,
   getSocietyDispatchedPackages,
   generatePackagePickupOtp,
   markPackageDelivered,
   reShelveAfterFailedDelivery,
-  staffArrivalPhotoProxyUrl,
   type DeliveryMethod,
   type HubPackage,
 } from "@/shared/services/packageApi";
@@ -62,7 +66,9 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
   const [query, setQuery] = useState("");
   const [reload, setReload] = useState(0);
   const [vacationStatuses, setVacationStatuses] = useState<Record<string, "active" | "clear" | "unknown">>({});
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
+  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(
+    () => getArrivalPhotoHeadersSync(),
+  );
   const processedRefreshRef = useRef(0);
 
   useEffect(
@@ -71,10 +77,33 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
   );
 
   useEffect(() => {
-    void arrivalPhotoRequestHeaders(staffArrivalPhotoProxyUrl("preload"))
-      .then(setPhotoHeaders)
-      .catch(() => undefined);
+    let active = true;
+    void ensureArrivalPhotoHeaders().then((headers) => {
+      if (active && headers) setPhotoHeaders(headers);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const handoverPhotoKey = packages
+    .filter((pkg) => pkg.hasArrivalPhoto)
+    .map((pkg) => pkg.id)
+    .join(",");
+
+  useEffect(() => {
+    if (!handoverPhotoKey) return;
+    let active = true;
+    void warmArrivalThumbs(packages.map(staffArrivalThumbUrl), {
+      maxWaitMs: photoHeaders ? 150 : 400,
+    }).then((headers) => {
+      if (active && headers) setPhotoHeaders(headers);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional keying by photo set
+  }, [handoverPhotoKey]);
 
   const loadVacationStatuses = useCallback(async (rows: HubPackage[]) => {
     const residentIds = [...new Set(rows.map((pkg) => pkg.residentId).filter((id): id is string => Boolean(id)))];

@@ -18,6 +18,7 @@ export async function forceReauthentication(reason = "Session expired. Please si
   handlingUnauthorized = true;
   try {
     clearSessionMemoryCache();
+    // Also clears arrival-photo bearer cache (see tokenStorage).
     tokenStorage.clearMemoryCache();
     await Promise.all([
       clearStaffSession(),

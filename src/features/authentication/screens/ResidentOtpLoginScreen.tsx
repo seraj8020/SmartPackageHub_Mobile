@@ -43,7 +43,6 @@ function formatTime(seconds: number) {
 export function ResidentOtpLoginScreen({ navigation }: Props) {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [otp, setOtp] = useState("");
-  const [agreed, setAgreed] = useState(false);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -57,7 +56,7 @@ export function ResidentOtpLoginScreen({ navigation }: Props) {
   const hasExpired = expiresAt !== null && secondsLeft === 0;
   const otpDigits = Array.from({ length: OTP_LENGTH }, (_, index) => otp[index] ?? "");
   const phoneReady = normalisePhoneNumber(phoneNumber).length === 10;
-  const canContinue = phoneReady && agreed && !sending && !verifying;
+  const canContinue = phoneReady && !sending && !verifying;
 
   useEffect(() => {
     if (!expiresAt || secondsLeft === 0) return;
@@ -110,10 +109,6 @@ export function ResidentOtpLoginScreen({ navigation }: Props) {
     const mobile = normalisePhoneNumber(phoneNumber);
     if (mobile.length !== 10) {
       setError("Enter the 10-digit mobile number you used when registering.");
-      return;
-    }
-    if (!agreed) {
-      setError("Please agree to the Terms & Conditions and Privacy Policy.");
       return;
     }
 
@@ -213,20 +208,6 @@ export function ResidentOtpLoginScreen({ navigation }: Props) {
             maxLength={10}
           />
         </View>
-
-        <Pressable
-          style={styles.termsRow}
-          onPress={() => setAgreed((v) => !v)}
-          disabled={sending || verifying}
-        >
-          <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
-            {agreed ? <Ionicons name="checkmark" size={12} color="#fff" /> : null}
-          </View>
-          <Text style={styles.termsText}>
-            I agree to the <Text style={styles.termsLink}>Terms &amp; Conditions</Text> and{" "}
-            <Text style={styles.termsLink}>Privacy Policy</Text>
-          </Text>
-        </Pressable>
 
         <Pressable
           style={[styles.continueBtn, !canContinue && styles.buttonDisabled]}
@@ -373,38 +354,6 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     color: colors.text,
     fontSize: 15,
-  },
-  termsRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    marginTop: 14,
-  },
-  checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: "#CBD5E1",
-    marginTop: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#fff",
-  },
-  checkboxOn: {
-    backgroundColor: ACCENT,
-    borderColor: ACCENT,
-  },
-  termsText: {
-    flex: 1,
-    fontSize: 12,
-    color: "#64748B",
-    lineHeight: 18,
-  },
-  termsLink: {
-    color: ACCENT,
-    fontWeight: "600",
-    textDecorationLine: "underline",
   },
   continueBtn: {
     marginTop: 16,

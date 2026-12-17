@@ -25,9 +25,13 @@ import { useStaffReceive } from "@/features/package-inbox/hooks/useStaffReceive"
 import { clearStaffPackagesCache } from "@/features/package-inbox/services/staffPackageCache";
 import { invalidateDispatchedPackagesCache } from "@/features/package-handover/services/handoverPackageCache";
 import {
-  arrivalPhotoRequestHeaders,
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  staffArrivalThumbUrl,
+  warmArrivalThumbs,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import {
   getSocieties,
-  staffArrivalPhotoProxyUrl,
   type HubPackage,
 } from "@/shared/services/packageApi";
 import { tokenStorage } from "@/shared/services/tokenStorage";
@@ -53,6 +57,7 @@ export function StaffShelvedPackagesScreen({ route }: NativeStackScreenProps<Sta
           return;
         }
         setSession(stored);
+        if (societyName !== "Society") return;
         try {
           const societies = await getSocieties();
           const match = societies.find((item) => item.id === stored.primarySocietyId);
@@ -64,7 +69,7 @@ export function StaffShelvedPackagesScreen({ route }: NativeStackScreenProps<Sta
       return () => {
         active = false;
       };
-    }, [navigation]),
+    }, [navigation, societyName]),
   );
 
   const societyId = session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
@@ -131,7 +136,9 @@ function StaffShelvedBody({
   } = useStaffReceive(societyId);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
+  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(
+    () => getArrivalPhotoHeadersSync(),
+  );
   const [hasUnreadReturns, setHasUnreadReturns] = useState(false);
 
   const refreshReturnBadge = useCallback(() => {
@@ -149,9 +156,13 @@ function StaffShelvedBody({
   }, [refreshReturnBadge]));
 
   useEffect(() => {
-    void arrivalPhotoRequestHeaders(staffArrivalPhotoProxyUrl("preload"))
-      .then(setPhotoHeaders)
-      .catch(() => undefined);
+    let active = true;
+    void ensureArrivalPhotoHeaders().then((headers) => {
+      if (active && headers) setPhotoHeaders(headers);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => setSection(initialSection), [initialSection]);
@@ -160,6 +171,24 @@ function StaffShelvedBody({
     (pkg) =>
       (pkg.status ? pkg.status === "Shelved" : Boolean(pkg.shelfCode)),
   );
+  const pendingPhotoKey = pending
+    .filter((pkg) => pkg.hasArrivalPhoto)
+    .map((pkg) => pkg.id)
+    .join(",");
+
+  useEffect(() => {
+    if (!pendingPhotoKey) return;
+    let active = true;
+    const urls = pending.map(staffArrivalThumbUrl);
+    void warmArrivalThumbs(urls, { maxWaitMs: photoHeaders ? 150 : 400 }).then((headers) => {
+      if (active && headers) setPhotoHeaders(headers);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional keying by photo set
+  }, [pendingPhotoKey]);
+
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const filteredPending = normalizedSearch
     ? pending.filter((pkg) =>
