@@ -317,7 +317,7 @@ export function ResidentProfileScreen() {
               icon="time-outline"
               title="Door preference"
               body="Set a door window from a package in Inbox"
-              onPress={() => navigation.navigate("Home")}
+              onPress={() => navigation.navigate("Packages")}
             />
           </View>
         </View>

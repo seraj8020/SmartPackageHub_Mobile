@@ -10,8 +10,8 @@ type Props = {
   policyVersion?: string;
 };
 
-export const NOTICE_VERSION = "2026-12-18";
-export const POLICY_VERSION = "2026-12-18";
+export const NOTICE_VERSION = "2026-12-18b";
+export const POLICY_VERSION = "2026-12-18b";
 
 export function ConsentTermsModal({
   visible,
@@ -35,7 +35,7 @@ export function ConsentTermsModal({
           <Section title="Why we use it">We use this information to verify your account, send package and OTP notifications, match parcels, prevent fraud and unauthorised collection, resolve service issues, and meet applicable legal, security, and record-keeping obligations. We do not use core mailroom data for advertising.</Section>
           <Section title="Who may receive it">Access is limited to SPH, your society’s authorised staff, couriers and service providers who need it for the mailroom service, and authorities where required by law. Each recipient must protect the data and use it only for the stated purpose.</Section>
           <Section title="Your choices and rights">You may ask to access, correct, update, or erase your personal data from Profile → Privacy & data in this app. If you are an active member of a live society, erase waits for society admin Approve or Reject and the rights SLA is paused meanwhile. No society approval is needed if you were already removed, the society is offboarded, or a legally required retention purge runs. Approve and Reject actions are audited. You may withdraw optional marketing consent at any time. Withdrawing core consent may stop mailroom services. You may also contact your society office or SPH support.</Section>
-          <Section title="Retention and security">Delivered package metadata is kept for 12–24 months (default 24; your society or DPA may set 12) for disputes and reports, then anonymised or deleted per configuration. Purge jobs are audited. Soft erase anonymises your account first; package photos may be purged with that retention window. We use reasonable technical and organisational safeguards, but no system can guarantee absolute security.</Section>
+          <Section title="Retention and security">Login OTPs live only minutes in cache (never more than 24 hours) and are removed when used. Pickup OTPs are deleted after delivery plus a short grace (default 7 days); unused expired codes are purged. Delivered package metadata is kept for 12–24 months (default 24; your society or DPA may set 12), then anonymised or deleted per configuration. Purge jobs are audited. Soft erase anonymises your account first; package photos may be purged with that retention window. We use reasonable technical and organisational safeguards, but no system can guarantee absolute security.</Section>
           <Section title="Your agreement">By accepting, you confirm that the information you provide is accurate, that you are entitled to register for the stated flat, and that you accept the core mailroom/service processing described above. Optional consents are separate and never required to receive parcel services. We will ask again if this notice or policy changes materially.</Section>
           <Pressable onPress={onOpenPrivacyPolicy} accessibilityRole="link"><Text style={styles.link}>Read the hosted Privacy Policy</Text></Pressable>
         </ScrollView>

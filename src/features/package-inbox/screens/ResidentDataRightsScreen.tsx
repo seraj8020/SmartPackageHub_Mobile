@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
@@ -18,10 +19,12 @@ import {
   getResidentSession,
 } from "@/features/authentication/services/sessionStorage";
 import {
-  createErasureRequest,
-  getCurrentErasureRequest,
-  type ErasureRequest,
-} from "@/features/package-inbox/services/erasureApi";
+  applyMyCorrection,
+  createDataRightsRequest,
+  listMyDataRightsRequests,
+  type DataRightsRequest,
+  type DataRightsRequestType,
+} from "@/features/package-inbox/services/dataRightsApi";
 import { clearArrivalPhotoHeadersCache } from "@/features/package-inbox/services/arrivalPhotoHeaders";
 import { clearResidentPackagesCache } from "@/features/package-inbox/services/residentPackageCache";
 import { clearResidentProfileCache } from "@/features/authentication/services/residentAuthApi";
@@ -32,12 +35,29 @@ import { colors } from "@/shared/theme/colors";
 
 type Nav = NativeStackNavigationProp<ResidentStackParamList, "DataRights">;
 
+const TYPES: { type: DataRightsRequestType; label: string; blurb: string }[] = [
+  { type: "Correction", label: "Correction", blurb: "Ask to fix inaccurate name, phone, tower, or flat." },
+  { type: "Erasure", label: "Erasure", blurb: "Soft-erase your personal data (may need society approval)." },
+];
+
+function formatWhen(iso?: string): string {
+  if (!iso) return "—";
+  const d = Date.parse(iso);
+  if (Number.isNaN(d)) return iso;
+  return new Date(d).toLocaleString();
+}
+
 export function ResidentDataRightsScreen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const [residentId, setResidentId] = useState<string | null>(null);
-  const [current, setCurrent] = useState<ErasureRequest | null>(null);
+  const [items, setItems] = useState<DataRightsRequest[]>([]);
+  const [selected, setSelected] = useState<DataRightsRequestType>("Correction");
   const [confirmed, setConfirmed] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [towerWing, setTowerWing] = useState("");
+  const [flatNumber, setFlatNumber] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,8 +73,7 @@ export function ResidentDataRightsScreen() {
         return;
       }
       setResidentId(session.residentId);
-      const status = await getCurrentErasureRequest(session.residentId);
-      setCurrent(status);
+      setItems(await listMyDataRightsRequests(session.residentId));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to load data rights.");
     } finally {
@@ -68,8 +87,20 @@ export function ResidentDataRightsScreen() {
     }, [load]),
   );
 
+  async function signOutAfterErase() {
+    if (!residentId) return;
+    clearResidentPackagesCache(residentId);
+    clearResidentProfileCache(residentId);
+    clearSocietiesCache();
+    clearArrivalPhotoHeadersCache();
+    await clearResidentSession();
+    await tokenStorage.removeToken();
+    resetToRoot(navigation, "Launch");
+  }
+
   async function submit() {
-    if (!residentId || !confirmed) {
+    if (!residentId) return;
+    if (selected === "Erasure" && !confirmed) {
       setError("Confirm that you want SPH to erase your personal data.");
       return;
     }
@@ -77,39 +108,43 @@ export function ResidentDataRightsScreen() {
     setError(null);
     setMessage(null);
     try {
-      const result = await createErasureRequest(residentId, true);
-      setCurrent(result);
+      const result = await createDataRightsRequest(residentId, {
+        requestType: selected,
+        confirmed: selected === "Erasure" ? confirmed : undefined,
+        fullName: selected === "Correction" ? fullName : undefined,
+        phoneNumber: selected === "Correction" ? phoneNumber : undefined,
+        towerWing: selected === "Correction" ? towerWing : undefined,
+        flatNumber: selected === "Correction" ? flatNumber : undefined,
+      });
       setConfirmed(false);
-      if (result.status === "Completed") {
+      setMessage(`${result.requestType}: ${result.status}`);
+      if (result.requestType === "Erasure" && result.status === "Done") {
         setMessage("Your personal data was soft-erased. Signing you out…");
-        clearResidentPackagesCache(residentId);
-        clearResidentProfileCache(residentId);
-        clearSocietiesCache();
-        clearArrivalPhotoHeadersCache();
-        await clearResidentSession();
-        await tokenStorage.removeToken();
-        resetToRoot(navigation, "Launch");
+        await signOutAfterErase();
         return;
       }
-      if (result.slaPaused || result.status === "AwaitingSocietyApproval") {
-        setMessage(
-          "Request submitted. Awaiting society approval — rights SLA is paused until your society admin Approves or Rejects.",
-        );
-      } else {
-        setMessage("Erase request updated.");
-      }
+      await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to submit erase request.");
+      setError(cause instanceof Error ? cause.message : "Unable to submit request.");
     } finally {
       setBusy(false);
     }
   }
 
-  const awaiting =
-    current?.status === "AwaitingSocietyApproval" || Boolean(current?.slaPaused);
-  const completed = current?.status === "Completed";
-  const rejected = current?.status === "Rejected";
-  const canSubmit = !awaiting && !completed && !busy;
+  async function applyCorrection(requestId: string) {
+    if (!residentId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await applyMyCorrection(residentId, requestId);
+      setMessage("Correction applied.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to apply correction.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <View style={[styles.root, { paddingBottom: Math.max(insets.bottom, 16) }]}>
@@ -117,52 +152,89 @@ export function ResidentDataRightsScreen() {
         <Text style={styles.title}>Privacy & data</Text>
         <Text style={styles.apiHint}>API: {API_BASE_URL}</Text>
         <Text style={styles.body}>
-          Request erase of your personal data held by SPH for this society. Soft erase anonymises
-          your account and signs you out. Package photos may be purged later under retention rules.
-        </Text>
-        <Text style={styles.body}>
-          If you are an active member of a live society, your request waits for society admin
-          Approve or Reject, and the rights SLA is paused meanwhile. No society approval is needed
-          if you were already removed or the society is offboarded.
+          Request a Correction (name / phone / flat) or Erasure of your personal data. Status moves
+          Open → In progress → Done / Rejected with dates and an SLA clock.
         </Text>
 
         {loading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 16 }} /> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {message ? <Text style={styles.ok}>{message}</Text> : null}
 
-        {current ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Current request</Text>
-            <Text style={styles.meta}>Status: {current.status}</Text>
-            {current.slaPaused ? (
-              <Text style={styles.pause}>SLA paused — awaiting society approval</Text>
-            ) : null}
-            {current.approvalReasonSummary ? (
-              <Text style={styles.meta}>{current.approvalReasonSummary}</Text>
-            ) : null}
-            {rejected && current.decisionNote ? (
-              <Text style={styles.meta}>Note: {current.decisionNote}</Text>
-            ) : null}
-          </View>
-        ) : null}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>New request</Text>
+          {TYPES.map((item) => (
+            <Pressable
+              key={item.type}
+              style={[styles.typeRow, selected === item.type && styles.typeRowOn]}
+              onPress={() => setSelected(item.type)}
+            >
+              <Text style={styles.typeLabel}>{item.label}</Text>
+              <Text style={styles.meta}>{item.blurb}</Text>
+            </Pressable>
+          ))}
 
-        {canSubmit ? (
-          <View style={styles.card}>
+          {selected === "Correction" ? (
+            <View style={styles.fields}>
+              <TextInput style={styles.input} placeholder="Full name" value={fullName} onChangeText={setFullName} />
+              <TextInput
+                style={styles.input}
+                placeholder="Phone"
+                value={phoneNumber}
+                onChangeText={setPhoneNumber}
+                keyboardType="phone-pad"
+              />
+              <TextInput style={styles.input} placeholder="Tower / wing" value={towerWing} onChangeText={setTowerWing} />
+              <TextInput style={styles.input} placeholder="Flat" value={flatNumber} onChangeText={setFlatNumber} />
+            </View>
+          ) : null}
+
+          {selected === "Erasure" ? (
             <View style={styles.row}>
               <Text style={styles.confirm}>
                 I confirm I want SPH to erase my personal data for this society.
               </Text>
               <Switch value={confirmed} onValueChange={setConfirmed} />
             </View>
-            <Pressable
-              style={[styles.btn, (!confirmed || busy) && styles.btnDisabled]}
-              disabled={!confirmed || busy}
-              onPress={() => void submit()}
-            >
-              <Text style={styles.btnText}>{busy ? "Submitting…" : "Request erase"}</Text>
-            </Pressable>
-          </View>
-        ) : null}
+          ) : null}
+
+          <Pressable
+            style={[styles.btn, busy && styles.btnDisabled]}
+            disabled={busy}
+            onPress={() => void submit()}
+          >
+            <Text style={styles.btnText}>{busy ? "Submitting…" : "Submit request"}</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Your requests</Text>
+          {items.length === 0 ? <Text style={styles.meta}>No requests yet.</Text> : null}
+          {items.map((item) => (
+            <View key={item.id} style={styles.item}>
+              <Text style={styles.typeLabel}>
+                {item.requestType} · {item.status}
+              </Text>
+              <Text style={styles.meta}>Requested: {formatWhen(item.requestedAtUtc)}</Text>
+              {item.startedAtUtc ? (
+                <Text style={styles.meta}>Started: {formatWhen(item.startedAtUtc)}</Text>
+              ) : null}
+              {item.completedAtUtc ? (
+                <Text style={styles.meta}>Closed: {formatWhen(item.completedAtUtc)}</Text>
+              ) : null}
+              <Text style={styles.meta}>
+                SLA due: {formatWhen(item.slaDueAtUtc)}
+                {item.slaPaused ? " (paused)" : ` · ~${Math.ceil(item.slaRemainingMinutes / 60)}h left`}
+              </Text>
+              {item.decisionNote ? <Text style={styles.meta}>Note: {item.decisionNote}</Text> : null}
+              {item.requestType === "Correction" &&
+              (item.status === "Open" || item.status === "InProgress") ? (
+                <Pressable style={styles.secondaryBtn} onPress={() => void applyCorrection(item.id)}>
+                  <Text style={styles.secondaryBtnText}>Apply my correction now</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ))}
+        </View>
       </ScrollView>
     </View>
   );
@@ -186,7 +258,25 @@ const styles = StyleSheet.create({
   },
   cardTitle: { fontSize: 15, fontWeight: "800", color: colors.text },
   meta: { fontSize: 13, color: colors.textMuted, lineHeight: 19 },
-  pause: { fontSize: 13, fontWeight: "800", color: "#B45309" },
+  typeRow: {
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.08)",
+    borderRadius: 10,
+    padding: 10,
+    gap: 4,
+  },
+  typeRowOn: { borderColor: colors.primary, backgroundColor: "rgba(15,118,110,0.06)" },
+  typeLabel: { fontSize: 14, fontWeight: "800", color: colors.text },
+  fields: { gap: 8 },
+  input: {
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.12)",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    color: colors.text,
+  },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   confirm: { flex: 1, fontSize: 13, fontWeight: "600", color: colors.text, lineHeight: 19 },
   btn: {
@@ -197,4 +287,19 @@ const styles = StyleSheet.create({
   },
   btnDisabled: { opacity: 0.45 },
   btnText: { color: "#fff", fontWeight: "800", fontSize: 14 },
+  item: {
+    borderTopWidth: 1,
+    borderTopColor: "rgba(0,0,0,0.06)",
+    paddingTop: 10,
+    gap: 4,
+  },
+  secondaryBtn: {
+    marginTop: 6,
+    alignSelf: "flex-start",
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: "rgba(15,118,110,0.12)",
+  },
+  secondaryBtnText: { color: colors.primary, fontWeight: "700", fontSize: 12 },
 });
