@@ -37,7 +37,7 @@ type Nav = NativeStackNavigationProp<ResidentStackParamList, "DataRights">;
 
 const TYPES: { type: DataRightsRequestType; label: string; blurb: string }[] = [
   { type: "Correction", label: "Correction", blurb: "Ask to fix inaccurate name, phone, tower, or flat." },
-  { type: "Erasure", label: "Erasure", blurb: "Soft-erase your personal data (may need society approval)." },
+  { type: "Erasure", label: "Erasure", blurb: "Erase your personal data after approval. Audit ids and timestamps remain." },
 ];
 
 function formatWhen(iso?: string): string {
@@ -119,7 +119,7 @@ export function ResidentDataRightsScreen() {
       setConfirmed(false);
       setMessage(`${result.requestType}: ${result.status}`);
       if (result.requestType === "Erasure" && result.status === "Done") {
-        setMessage("Your personal data was soft-erased. Signing you out…");
+        setMessage("Your personal data was erased. Audit residue is limited to ids and timestamps. Signing you out…");
         await signOutAfterErase();
         return;
       }
@@ -153,7 +153,8 @@ export function ResidentDataRightsScreen() {
         <Text style={styles.apiHint}>API: {API_BASE_URL}</Text>
         <Text style={styles.body}>
           Request a Correction (name / phone / flat) or Erasure of your personal data. Status moves
-          Open → In progress → Done / Rejected with dates and an SLA clock.
+          Open → In progress → Done / Rejected with dates and an SLA clock. After approved erasure,
+          operational personal data is removed. SPH keeps only minimal audit residue required by law or the DPA.
         </Text>
 
         {loading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 16 }} /> : null}
@@ -191,7 +192,8 @@ export function ResidentDataRightsScreen() {
           {selected === "Erasure" ? (
             <View style={styles.row}>
               <Text style={styles.confirm}>
-                I confirm I want SPH to erase my personal data for this society.
+                I confirm I want SPH to erase my personal data for this society. After approval,
+                name, phone, photos, and package identifiers are removed. Audit ids and timestamps stay.
               </Text>
               <Switch value={confirmed} onValueChange={setConfirmed} />
             </View>
