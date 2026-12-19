@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import DateTimePicker, {
-  type DateTimePickerEvent,
+  type DateTimePickerChangeEvent,
 } from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
 import { colors } from "@/shared/theme/colors";
@@ -59,12 +59,15 @@ export function DateField({
   const selected = useMemo(() => parseDateOnlyLocal(value) ?? new Date(), [value]);
   const display = formatDisplayDate(value);
 
-  function handleChange(event: DateTimePickerEvent, date?: Date) {
-    if (Platform.OS === "android") {
-      setOpen(false);
-    }
-    if (event.type === "dismissed" || !date) return;
+  function closePicker() {
+    setOpen(false);
+  }
+
+  function handleValueChange(_event: DateTimePickerChangeEvent, date: Date) {
     onChange(toDateOnlyLocal(date));
+    if (Platform.OS === "android") {
+      closePicker();
+    }
   }
 
   return (
@@ -86,7 +89,9 @@ export function DateField({
           value={selected}
           mode="date"
           display={Platform.OS === "ios" ? "inline" : "calendar"}
-          onChange={handleChange}
+          onValueChange={handleValueChange}
+          onDismiss={closePicker}
+          onNeutralButtonPress={closePicker}
           minimumDate={minimumDate}
           maximumDate={maximumDate}
         />
