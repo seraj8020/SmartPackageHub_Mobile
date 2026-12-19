@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,6 +23,7 @@ import {
   type ResidentHistoryRange,
 } from "@/shared/services/packageApi";
 import { API, authTokenHeader } from "@/shared/services/apiClient";
+import { DateField, parseDateOnlyLocal } from "@/shared/components/DateField";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
 import type { ResidentStackParamList } from "@/app/navigation/types";
@@ -63,9 +63,9 @@ function validateRange(fromDate: string, toDate: string): string | null {
   const from = fromDate.trim();
   const to = toDate.trim();
   if (!from && !to) return null;
-  if (!from || !to) return "Enter both From and To dates (YYYY-MM-DD).";
+  if (!from || !to) return "Pick both From and To dates.";
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
-    return "Use YYYY-MM-DD for both dates.";
+    return "Pick valid From and To dates.";
   }
   if (from > to) return "From date cannot be after To date.";
   return null;
@@ -192,40 +192,26 @@ export function ResidentHistoryScreen() {
         <View style={styles.rangeCard}>
           <Text style={styles.rangeTitle}>Date range</Text>
           <View style={styles.rangeRow}>
-            <View style={styles.rangeField}>
-              <Text style={styles.rangeLabel}>From</Text>
-              <TextInput
-                value={fromDate}
-                onChangeText={(value) => {
-                  setFromDate(value);
-                  setPreset("custom");
-                }}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor="#9CA3AF"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="numbers-and-punctuation"
-                maxLength={10}
-                style={styles.rangeInput}
-              />
-            </View>
-            <View style={styles.rangeField}>
-              <Text style={styles.rangeLabel}>To</Text>
-              <TextInput
-                value={toDate}
-                onChangeText={(value) => {
-                  setToDate(value);
-                  setPreset("custom");
-                }}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor="#9CA3AF"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="numbers-and-punctuation"
-                maxLength={10}
-                style={styles.rangeInput}
-              />
-            </View>
+            <DateField
+              label="From"
+              value={fromDate}
+              onChange={(value) => {
+                setFromDate(value);
+                setPreset("custom");
+              }}
+              maximumDate={parseDateOnlyLocal(toDate) ?? undefined}
+              placeholder="Pick from date"
+            />
+            <DateField
+              label="To"
+              value={toDate}
+              onChange={(value) => {
+                setToDate(value);
+                setPreset("custom");
+              }}
+              minimumDate={parseDateOnlyLocal(fromDate) ?? undefined}
+              placeholder="Pick to date"
+            />
           </View>
           <Pressable
             style={styles.searchButton}
@@ -382,26 +368,6 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   rangeRow: { flexDirection: "row", gap: 10 },
-  rangeField: { flex: 1 },
-  rangeLabel: {
-    color: colors.textMuted,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-    marginBottom: 6,
-  },
-  rangeInput: {
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 10,
-    backgroundColor: colors.background,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: colors.text,
-    fontSize: 13,
-    fontVariant: ["tabular-nums"],
-  },
   searchButton: {
     marginTop: 12,
     minHeight: 42,

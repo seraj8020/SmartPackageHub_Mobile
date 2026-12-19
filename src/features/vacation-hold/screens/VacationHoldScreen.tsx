@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,6 +7,7 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { useVacationHold } from "@/features/vacation-hold/hooks/useVacationHold";
 import { formatHoldRange } from "@/features/vacation-hold/utils/vacationHoldDates";
+import { DateField, parseDateOnlyLocal } from "@/shared/components/DateField";
 import { colors } from "@/shared/theme/colors";
 
 export function VacationHoldScreen() {
@@ -49,6 +50,17 @@ function VacationHoldBody({ residentId, societyId, towerWing, flatNumber, topIns
   const { hold, startDate, endDate, setStartDate, setEndDate, loading, busy, error, message, unitLabel, save, cancel } =
     useVacationHold(residentId, societyId, towerWing, flatNumber);
   const active = Boolean(hold?.isActive);
+  const today = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }, []);
+  const endMinimum = useMemo(() => {
+    const start = parseDateOnlyLocal(startDate);
+    if (!start) return today;
+    const next = new Date(start);
+    next.setDate(next.getDate() + 1);
+    return next < today ? today : next;
+  }, [startDate, today]);
 
   return (
     <View style={[styles.root, { paddingTop: topInset }]}>
@@ -68,11 +80,22 @@ function VacationHoldBody({ residentId, societyId, towerWing, flatNumber, topIns
           )}
 
           <View style={styles.card}>
-            <Text style={styles.label}>Start date</Text>
-            <TextInput value={startDate} onChangeText={setStartDate} placeholder="YYYY-MM-DD" placeholderTextColor="#9CA3AF" autoCapitalize="none" autoCorrect={false} keyboardType="numbers-and-punctuation" maxLength={10} style={styles.input} />
-            <Text style={[styles.label, styles.endLabel]}>End date</Text>
-            <TextInput value={endDate} onChangeText={setEndDate} placeholder="YYYY-MM-DD" placeholderTextColor="#9CA3AF" autoCapitalize="none" autoCorrect={false} keyboardType="numbers-and-punctuation" maxLength={10} style={styles.input} />
-            <Text style={styles.help}>Enter dates as YYYY-MM-DD. The start date cannot be before today, and the end date must be after it. Overlapping active holds are not allowed.</Text>
+            <DateField
+              label="Start date"
+              value={startDate}
+              onChange={setStartDate}
+              minimumDate={today}
+              placeholder="Pick start date"
+            />
+            <View style={styles.dateGap} />
+            <DateField
+              label="End date"
+              value={endDate}
+              onChange={setEndDate}
+              minimumDate={endMinimum}
+              placeholder="Pick end date"
+            />
+            <Text style={styles.help}>Use the calendar to pick dates. Start cannot be before today, and end must be after start. Overlapping active holds are not allowed.</Text>
           </View>
 
           {error ? <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View> : null}
@@ -105,9 +128,7 @@ const styles = StyleSheet.create({
   inactiveBanner: { borderWidth: 1, borderColor: "#E5E7EB", backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
   inactiveText: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: "rgba(0,0,0,0.06)", borderRadius: 16, padding: 14 },
-  label: { color: colors.textMuted, fontSize: 10, fontWeight: "700", letterSpacing: 1, textTransform: "uppercase" },
-  endLabel: { marginTop: 16 },
-  input: { marginTop: 7, borderWidth: 1, borderColor: colors.border, backgroundColor: "#fff", borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: colors.primary, fontSize: 15 },
+  dateGap: { height: 14 },
   help: { marginTop: 14, color: "#6B7280", fontSize: 11, lineHeight: 17 },
   errorBox: { borderWidth: 1, borderColor: "#FECACA", backgroundColor: "#FEF2F2", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   errorText: { color: "#B91C1C", fontSize: 12 },
