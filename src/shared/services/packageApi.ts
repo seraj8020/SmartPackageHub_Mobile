@@ -69,6 +69,10 @@ export interface HubPackage {
   arrivalPhotoUrl?: string;
   /** True when PackageImage exists — open package detail to view the photo. */
   hasArrivalPhoto?: boolean;
+  /** True when package has been waiting longer than the threshold (default 24h). */
+  isOverdue?: boolean;
+  heldHours?: number;
+  overdueDays?: number;
   /** Active authorized collector for pickup on behalf of the resident. */
   authorizedCollectorName?: string;
   authorizedCollectorPhone?: string;
@@ -304,6 +308,9 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
       textOf(row, "authorizedCollectorPhone", "AuthorizedCollectorPhone") || undefined,
     authorizedCollectorNote:
       textOf(row, "authorizedCollectorNote", "AuthorizedCollectorNote") || undefined,
+    isOverdue: row.isOverdue === true || row.IsOverdue === true,
+    heldHours: Number(row.heldHours ?? row.HeldHours) || 0,
+    overdueDays: Number(row.overdueDays ?? row.OverdueDays) || 0,
     ...damage,
   };
 }

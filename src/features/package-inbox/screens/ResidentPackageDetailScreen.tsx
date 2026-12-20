@@ -28,6 +28,7 @@ import {
 import { API, authTokenHeader } from "@/shared/services/apiClient";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
+import { getPackageOverdueInfo } from "@/features/package-inbox/utils/residentPackageStatus";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = NativeStackScreenProps<ResidentStackParamList, "PackageDetail">;
@@ -194,6 +195,7 @@ export function ResidentPackageDetailScreen({ route }: Props) {
   }, [pkg.id]);
 
   const current = detail ?? pkg;
+  const overdueInfo = getPackageOverdueInfo(current);
   const showArrival =
     Boolean(arrivalUrl) || arrivalFailed || Boolean(current.hasArrivalPhoto);
   const showDamage = Boolean(current.isDamaged);
@@ -220,6 +222,11 @@ export function ResidentPackageDetailScreen({ route }: Props) {
         </View>
         <View style={styles.statusRow}>
           <Text style={styles.status}>{current.status ?? "Shelved"}</Text>
+          {overdueInfo.isOverdue ? (
+            <Text style={styles.overdueBadge}>
+              Overdue · {overdueInfo.overdueDays > 0 ? `${overdueInfo.overdueDays}d` : `${overdueInfo.heldHours}h`}
+            </Text>
+          ) : null}
           {current.isDamaged ? <Text style={styles.damaged}>Damaged on arrival</Text> : null}
           {hasCollector ? <Text style={styles.collectorBadge}>Authorized collector</Text> : null}
         </View>
@@ -417,6 +424,18 @@ const styles = StyleSheet.create({
     color: "#A65B00",
     backgroundColor: "#FFFBEB",
     borderColor: "#FDE68A",
+    overflow: "hidden",
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  overdueBadge: {
+    color: "#BE123C",
+    backgroundColor: "#FFE4E6",
+    borderColor: "#FECDD3",
     overflow: "hidden",
     borderWidth: 1,
     borderRadius: 12,

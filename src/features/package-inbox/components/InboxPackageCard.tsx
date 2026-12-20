@@ -9,6 +9,7 @@ import {
 } from "@/features/package-inbox/services/arrivalPhotoHeaders";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
+import { getPackageOverdueInfo } from "@/features/package-inbox/utils/residentPackageStatus";
 
 type Props = {
   pkg: HubPackage;
@@ -44,6 +45,7 @@ function preferenceChip(pkg: HubPackage): { text: string; styleKey: "violet" | "
 }
 
 export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders, onPress }: Props) {
+  const overdueInfo = getPackageOverdueInfo(pkg);
   const pref = preferenceChip(pkg);
   // Derive URL on render so Image can mount in the same frame as package text.
   const photoUrl = residentArrivalThumbUrl(pkg, residentId);
@@ -127,6 +129,11 @@ export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders,
         ) : null}
 
         <View style={styles.chips}>
+          {overdueInfo.isOverdue ? (
+            <Text style={styles.overdueChip}>
+              Overdue · {overdueInfo.overdueDays > 0 ? `${overdueInfo.overdueDays}d` : `${overdueInfo.heldHours}h`}
+            </Text>
+          ) : null}
           {(pkg.status ?? "Shelved") === "Dispatched" ? (
             <Text style={styles.dispatchedChip}>Out for delivery</Text>
           ) : (
@@ -213,6 +220,18 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     color: "#B45309",
     backgroundColor: "#FEF3C7",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  overdueChip: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#BE123C",
+    backgroundColor: "#FFE4E6",
+    borderColor: "#FECDD3",
+    borderWidth: 1,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
