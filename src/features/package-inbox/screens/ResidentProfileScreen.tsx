@@ -326,6 +326,13 @@ export function ResidentProfileScreen() {
           <Text style={styles.sectionTitle}>Privacy</Text>
           <View style={styles.card}>
             <LinkRow
+              icon="options-outline"
+              title="Consents"
+              body="Review, update, or withdraw core and optional consents"
+              onPress={() => navigation.navigate("Consents")}
+            />
+            <View style={styles.detailDivider} />
+            <LinkRow
               icon="shield-checkmark-outline"
               title="Privacy & data"
               body="Request erase of your personal data"

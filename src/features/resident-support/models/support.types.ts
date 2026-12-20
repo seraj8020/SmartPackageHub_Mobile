@@ -4,6 +4,7 @@ export type SupportCategoryId =
   | "return_help"
   | "vacation_hold"
   | "account"
+  | "privacy"
   | "other";
 
 export type SupportUrgency = "Low" | "Normal" | "High";
@@ -23,6 +24,15 @@ export type SupportTicket = {
   status: string;
   supportEmail?: string;
   requestedAtUtc: string;
+  priority?: string;
+  slaKind?: string;
+  firstResponseDueAtUtc?: string;
+  resolutionDueAtUtc?: string;
+  firstResponseTarget?: string;
+  resolutionTarget?: string;
+  firstResponseSla?: string;
+  resolutionSla?: string;
+  slaStatus?: string;
 };
 
 /** @deprecated kept for older helpers */

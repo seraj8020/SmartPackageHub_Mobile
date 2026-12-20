@@ -41,6 +41,18 @@ function sameId(left?: string | null, right?: string | null): boolean {
   return left.trim().toLowerCase() === right.trim().toLowerCase();
 }
 
+function slaSummary(ticket: SupportTicket): string {
+  const status = ticket.slaStatus || "OnTrack";
+  const label =
+    status === "Breached" ? "SLA breached" : status === "Paused" ? "SLA paused" : status === "Met" ? "SLA met" : "SLA on track";
+  if (ticket.slaKind === "Rights") {
+    return `${label} · rights SLA${ticket.resolutionDueAtUtc ? ` · due ${formatTicketWhen(ticket.resolutionDueAtUtc)}` : ""}`;
+  }
+  const first = ticket.firstResponseTarget ? `first response ${ticket.firstResponseTarget}` : "first response target pending";
+  const resolve = ticket.resolutionTarget ? `resolve ${ticket.resolutionTarget}` : "resolution target pending";
+  return `${label} · ${first} · ${resolve}`;
+}
+
 function formatTicketWhen(value?: string): string {
   if (!value) return "";
   const date = new Date(value);
@@ -279,6 +291,9 @@ export function ResidentSupportScreen() {
         ) : null}
 
         <Text style={styles.title}>Support</Text>
+        <Text style={styles.slaNote}>
+          New tickets get a priority and SLA targets. P1 first response is 4 business hours and resolution is 1 business day. P2 is 1 and 3 business days. P3 is 2 and 5 business days. Business hours are Monday–Friday, 09:00–18:00. Privacy and data-rights tickets use the rights SLA.
+        </Text>
         <Text style={styles.subtitle}>
           Check FAQs first, then raise a request if you still need help.
         </Text>
@@ -407,10 +422,13 @@ export function ResidentSupportScreen() {
               <Text style={styles.ticketSubject}>{ticket.subject || "(No subject)"}</Text>
               <View style={styles.ticketMeta}>
                 <View style={styles.urgencyBadge}>
-                  <Text style={styles.urgencyBadgeText}>{ticket.urgency || "Normal"}</Text>
+                  <Text style={styles.urgencyBadgeText}>{ticket.priority || ticket.urgency || "P2"}</Text>
                 </View>
                 <Text style={styles.ticketWhen}>{formatTicketWhen(ticket.requestedAtUtc)}</Text>
               </View>
+              <Text style={styles.ticketSla}>
+                {slaSummary(ticket)}
+              </Text>
             </Pressable>
           ))
         )}
@@ -556,6 +574,24 @@ export function ResidentSupportScreen() {
               <Text style={styles.detailMessage}>{selectedTicket?.message || "—"}</Text>
               <Text style={styles.label}>Submitted</Text>
               <Text style={styles.detailValue}>{formatTicketWhen(selectedTicket?.requestedAtUtc)}</Text>
+              <Text style={styles.label}>Priority</Text>
+              <Text style={styles.detailValue}>{selectedTicket?.priority || "P2"}</Text>
+              <Text style={styles.label}>SLA</Text>
+              <Text style={styles.detailValue}>{selectedTicket ? slaSummary(selectedTicket) : "—"}</Text>
+              <Text style={styles.label}>First response target</Text>
+              <Text style={styles.detailValue}>
+                {selectedTicket?.firstResponseTarget || "—"}
+                {selectedTicket?.firstResponseDueAtUtc
+                  ? ` · due ${formatTicketWhen(selectedTicket.firstResponseDueAtUtc)}`
+                  : ""}
+              </Text>
+              <Text style={styles.label}>Resolution target</Text>
+              <Text style={styles.detailValue}>
+                {selectedTicket?.resolutionTarget || "—"}
+                {selectedTicket?.resolutionDueAtUtc
+                  ? ` · due ${formatTicketWhen(selectedTicket.resolutionDueAtUtc)}`
+                  : ""}
+              </Text>
             </ScrollView>
           </View>
         </View>
@@ -782,6 +818,8 @@ const styles = StyleSheet.create({
   },
   urgencyBadgeText: { color: "#4B5563", fontSize: 11, fontWeight: "700" },
   ticketWhen: { color: colors.textMuted, fontSize: 11 },
+  ticketSla: { marginTop: 8, color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+  slaNote: { marginBottom: 12, color: colors.textMuted, fontSize: 12, lineHeight: 18 },
   detailRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
   detailValue: { color: colors.text, fontSize: 14, fontWeight: "600" },
   detailMessage: { color: colors.text, fontSize: 14, lineHeight: 21 },

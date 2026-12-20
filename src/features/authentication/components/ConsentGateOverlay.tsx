@@ -21,6 +21,7 @@ import {
   saveResidentConsent,
   type ConsentNotice,
 } from "@/features/authentication/services/consentApi";
+import { navigationRef } from "@/app/navigation/navigationRef";
 import { colors } from "@/shared/theme/colors";
 
 type Props = {
@@ -29,6 +30,11 @@ type Props = {
   recheckKey?: number;
 };
 
+function openResidentScreen(screen: "Consents" | "Support" | "Profile") {
+  if (!navigationRef.isReady()) return;
+  navigationRef.navigate("ResidentApp", { screen });
+}
+
 export function ConsentGateOverlay({ residentId, onAccepted, recheckKey = 0 }: Props) {
   const [loading, setLoading] = useState(true);
   const [blocking, setBlocking] = useState(false);
@@ -36,6 +42,7 @@ export function ConsentGateOverlay({ residentId, onAccepted, recheckKey = 0 }: P
   const [coreConsent, setCoreConsent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [analyticsConsent, setAnalyticsConsent] = useState(false);
+  const [withdrawn, setWithdrawn] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +67,9 @@ export function ConsentGateOverlay({ residentId, onAccepted, recheckKey = 0 }: P
         ]);
         if (!active) return;
         if (fetchedNotice) setNotice(fetchedNotice);
+        setWithdrawn(status.lastAction === "Withdraw");
+        setMarketingConsent(status.marketingAccepted);
+        setAnalyticsConsent(status.analyticsAccepted);
         setBlocking(status.consentRequired);
         if (!status.consentRequired) onAccepted();
       } catch {
@@ -99,16 +109,29 @@ export function ConsentGateOverlay({ residentId, onAccepted, recheckKey = 0 }: P
     }
   }
 
-  if (loading || !blocking) return null;
+  if (!blocking && !loading) return null;
+  if (loading) {
+    return (
+      <Modal visible animationType="fade" transparent onRequestClose={() => undefined}>
+        <View style={styles.backdrop}>
+          <ActivityIndicator color="#fff" />
+        </View>
+      </Modal>
+    );
+  }
 
   return (
     <>
       <Modal visible animationType="fade" transparent onRequestClose={() => undefined}>
         <View style={styles.backdrop}>
           <View style={styles.card}>
-            <Text style={styles.title}>Privacy notice update</Text>
+            <Text style={styles.title}>
+              {withdrawn ? "Mailroom access paused" : "Core service consent required"}
+            </Text>
             <Text style={styles.lead}>
-              Before you continue, please review and accept the current mailroom privacy notice.
+              {withdrawn
+                ? "You withdrew core service consent. Mailroom access stays blocked until you consent again."
+                : "Accept core mailroom consent to use package services. This is required the first time you sign in after your society adds you."}
             </Text>
 
             <View style={styles.consentRow}>
@@ -170,6 +193,12 @@ export function ConsentGateOverlay({ residentId, onAccepted, recheckKey = 0 }: P
               ) : (
                 <Text style={styles.buttonText}>Accept and continue</Text>
               )}
+            </Pressable>
+            <Pressable onPress={() => openResidentScreen("Consents")} disabled={submitting}>
+              <Text style={styles.secondaryLink}>Manage consents in settings</Text>
+            </Pressable>
+            <Pressable onPress={() => openResidentScreen("Support")} disabled={submitting}>
+              <Text style={styles.secondaryLink}>Contact support</Text>
             </Pressable>
           </View>
         </View>
@@ -240,4 +269,10 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: { opacity: 0.7 },
   buttonText: { color: "#fff", fontWeight: "600" },
+  secondaryLink: {
+    color: colors.primary,
+    fontWeight: "700",
+    fontSize: 13,
+    textAlign: "center",
+  },
 });

@@ -36,9 +36,18 @@ import { colors } from "@/shared/theme/colors";
 type Nav = NativeStackNavigationProp<ResidentStackParamList, "DataRights">;
 
 const TYPES: { type: DataRightsRequestType; label: string; blurb: string }[] = [
+  { type: "Access", label: "Access", blurb: "Get a copy of the personal data SPH holds for you." },
   { type: "Correction", label: "Correction", blurb: "Ask to fix inaccurate name, phone, tower, or flat." },
   { type: "Erasure", label: "Erasure", blurb: "Erase your personal data after approval. Audit ids and timestamps remain." },
 ];
+
+function outcomeLabel(outcome?: string): string {
+  if (outcome === "ExportDelivered") return "Export delivered";
+  if (outcome === "Corrected") return "Corrected";
+  if (outcome === "Erased") return "Erased";
+  if (outcome === "Rejected") return "Rejected";
+  return outcome || "";
+}
 
 function formatWhen(iso?: string): string {
   if (!iso) return "—";
@@ -152,9 +161,9 @@ export function ResidentDataRightsScreen() {
         <Text style={styles.title}>Privacy & data</Text>
         <Text style={styles.apiHint}>API: {API_BASE_URL}</Text>
         <Text style={styles.body}>
-          Request a Correction (name / phone / flat) or Erasure of your personal data. Status moves
-          Open → In progress → Done / Rejected with dates and an SLA clock. After approved erasure,
-          operational personal data is removed. SPH keeps only minimal audit residue required by law or the DPA.
+          Request Access, Correction, or Erasure. We acknowledge within 2 business days and complete
+          within 30 calendar days. Time waiting for society erase approval is excluded from the
+          fulfilment clock. Completion records export delivered, corrected, erased, or rejected with a reason.
         </Text>
 
         {loading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 16 }} /> : null}
@@ -215,19 +224,27 @@ export function ResidentDataRightsScreen() {
             <View key={item.id} style={styles.item}>
               <Text style={styles.typeLabel}>
                 {item.requestType} · {item.status}
+                {item.overdue ? " · Overdue" : ""}
               </Text>
-              <Text style={styles.meta}>Requested: {formatWhen(item.requestedAtUtc)}</Text>
-              {item.startedAtUtc ? (
-                <Text style={styles.meta}>Started: {formatWhen(item.startedAtUtc)}</Text>
-              ) : null}
-              {item.completedAtUtc ? (
-                <Text style={styles.meta}>Closed: {formatWhen(item.completedAtUtc)}</Text>
-              ) : null}
+              <Text style={styles.meta}>Received: {formatWhen(item.receivedAtUtc || item.requestedAtUtc)}</Text>
               <Text style={styles.meta}>
-                SLA due: {formatWhen(item.slaDueAtUtc)}
-                {item.slaPaused ? " (paused)" : ` · ~${Math.ceil(item.slaRemainingMinutes / 60)}h left`}
+                Acknowledge by: {formatWhen(item.acknowledgeDueAtUtc)}
+                {` · ${item.acknowledgeTarget || "2 business days"}`}
               </Text>
+              <Text style={styles.meta}>Acknowledged: {formatWhen(item.acknowledgedAtUtc)}</Text>
+              <Text style={styles.meta}>
+                Due by: {formatWhen(item.dueByUtc || item.slaDueAtUtc)}
+                {` · ${item.fulfilTarget || "30 calendar days"}`}
+                {item.slaPaused ? " (paused while waiting on society approval)" : ""}
+              </Text>
+              {item.completedAtUtc ? (
+                <Text style={styles.meta}>Completed: {formatWhen(item.completedAtUtc)}</Text>
+              ) : null}
+              {item.outcome ? <Text style={styles.meta}>Outcome: {outcomeLabel(item.outcome)}</Text> : null}
               {item.decisionNote ? <Text style={styles.meta}>Note: {item.decisionNote}</Text> : null}
+              {item.accessExportJson ? (
+                <Text style={styles.meta}>Access export: {item.accessExportJson}</Text>
+              ) : null}
               {item.requestType === "Correction" &&
               (item.status === "Open" || item.status === "InProgress") ? (
                 <Pressable style={styles.secondaryBtn} onPress={() => void applyCorrection(item.id)}>

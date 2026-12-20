@@ -1,3 +1,4 @@
+import type { NavigatorScreenParams } from "@react-navigation/native";
 import type { HubPackage } from "@/shared/services/packageApi";
 
 export type RootStackParamList = {
@@ -5,7 +6,7 @@ export type RootStackParamList = {
   ResidentLogin: undefined;
   ResidentRegister: undefined;
   StaffLogin: undefined;
-  ResidentApp: undefined;
+  ResidentApp: NavigatorScreenParams<ResidentStackParamList> | undefined;
   StaffApp: undefined;
 };
 
@@ -16,6 +17,7 @@ export type ResidentStackParamList = {
   Vacation: undefined;
   Profile: undefined;
   DataRights: undefined;
+  Consents: undefined;
   Support: undefined;
   DeliveryPreference: { pkg: HubPackage };
   PackageDetail: { pkg: HubPackage };

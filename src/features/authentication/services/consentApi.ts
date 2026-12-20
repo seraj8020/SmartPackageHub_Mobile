@@ -13,6 +13,10 @@ export interface ResidentConsentStatus {
   acceptedNoticeVersion?: string;
   acceptedPolicyVersion?: string;
   privacyPolicyUrl: string;
+  coreServiceAccepted: boolean;
+  marketingAccepted: boolean;
+  analyticsAccepted: boolean;
+  lastAction?: string;
 }
 
 export interface SaveResidentConsentPayload {
@@ -88,6 +92,10 @@ export async function fetchResidentConsentStatus(
       "AcceptedPolicyVersion",
     ),
     privacyPolicyUrl: readString(body, "privacyPolicyUrl", "PrivacyPolicyUrl"),
+    coreServiceAccepted: readBool(body, "coreServiceAccepted", "CoreServiceAccepted"),
+    marketingAccepted: readBool(body, "marketingAccepted", "MarketingAccepted"),
+    analyticsAccepted: readBool(body, "analyticsAccepted", "AnalyticsAccepted"),
+    lastAction: readOptionalString(body, "lastAction", "LastAction"),
   };
 }
 
@@ -130,5 +138,9 @@ export async function saveResidentConsent(
       "AcceptedPolicyVersion",
     ),
     privacyPolicyUrl: readString(body, "privacyPolicyUrl", "PrivacyPolicyUrl"),
+    coreServiceAccepted: readBool(body, "coreServiceAccepted", "CoreServiceAccepted"),
+    marketingAccepted: readBool(body, "marketingAccepted", "MarketingAccepted"),
+    analyticsAccepted: readBool(body, "analyticsAccepted", "AnalyticsAccepted"),
+    lastAction: readOptionalString(body, "lastAction", "LastAction"),
   };
 }

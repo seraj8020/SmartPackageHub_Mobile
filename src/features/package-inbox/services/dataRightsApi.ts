@@ -1,7 +1,7 @@
 import { API, API_BASE_URL } from "@/config/env";
 import { apiFetch, authHeaders } from "@/shared/services/apiClient";
 
-export type DataRightsRequestType = "Correction" | "Erasure";
+export type DataRightsRequestType = "Access" | "Correction" | "Erasure";
 
 export type DataRightsRequest = {
   id: string;
@@ -11,12 +11,23 @@ export type DataRightsRequest = {
   status: string;
   detail?: string;
   requestedAtUtc: string;
+  receivedAtUtc?: string;
+  acknowledgeDueAtUtc?: string;
+  acknowledgedAtUtc?: string;
   startedAtUtc?: string;
   completedAtUtc?: string;
   slaDueAtUtc: string;
+  dueByUtc?: string;
   slaPaused: boolean;
   slaRemainingMinutes: number;
   decisionNote?: string;
+  outcome?: string;
+  acknowledgementOverdue?: boolean;
+  fulfilmentOverdue?: boolean;
+  overdue?: boolean;
+  acknowledgeTarget?: string;
+  fulfilTarget?: string;
+  accessExportJson?: string;
 };
 
 function textOf(row: Record<string, unknown>, ...keys: string[]): string {
@@ -36,13 +47,24 @@ function mapRequest(row: Record<string, unknown>): DataRightsRequest {
     requestType: textOf(row, "requestType", "RequestType"),
     status: textOf(row, "status", "Status"),
     detail: textOf(row, "detail", "Detail") || undefined,
-    requestedAtUtc: textOf(row, "requestedAtUtc", "RequestedAtUtc"),
+    requestedAtUtc: textOf(row, "requestedAtUtc", "RequestedAtUtc", "receivedAtUtc", "ReceivedAtUtc"),
+    receivedAtUtc: textOf(row, "receivedAtUtc", "ReceivedAtUtc") || undefined,
+    acknowledgeDueAtUtc: textOf(row, "acknowledgeDueAtUtc", "AcknowledgeDueAtUtc") || undefined,
+    acknowledgedAtUtc: textOf(row, "acknowledgedAtUtc", "AcknowledgedAtUtc") || undefined,
     startedAtUtc: textOf(row, "startedAtUtc", "StartedAtUtc") || undefined,
     completedAtUtc: textOf(row, "completedAtUtc", "CompletedAtUtc") || undefined,
-    slaDueAtUtc: textOf(row, "slaDueAtUtc", "SlaDueAtUtc"),
+    slaDueAtUtc: textOf(row, "slaDueAtUtc", "SlaDueAtUtc", "dueByUtc", "DueByUtc"),
+    dueByUtc: textOf(row, "dueByUtc", "DueByUtc") || undefined,
     slaPaused: row.slaPaused === true || row.SlaPaused === true,
     slaRemainingMinutes: Number(row.slaRemainingMinutes ?? row.SlaRemainingMinutes ?? 0),
     decisionNote: textOf(row, "decisionNote", "DecisionNote") || undefined,
+    outcome: textOf(row, "outcome", "Outcome") || undefined,
+    acknowledgementOverdue: row.acknowledgementOverdue === true || row.AcknowledgementOverdue === true,
+    fulfilmentOverdue: row.fulfilmentOverdue === true || row.FulfilmentOverdue === true,
+    overdue: row.overdue === true || row.Overdue === true,
+    acknowledgeTarget: textOf(row, "acknowledgeTarget", "AcknowledgeTarget") || undefined,
+    fulfilTarget: textOf(row, "fulfilTarget", "FulfilTarget") || undefined,
+    accessExportJson: textOf(row, "accessExportJson", "AccessExportJson") || undefined,
   };
 }
 
@@ -70,7 +92,7 @@ export async function listMyDataRightsRequests(
   return Array.isArray(rows)
     ? rows
         .map(mapRequest)
-        .filter((r) => r.requestType === "Correction" || r.requestType === "Erasure")
+        .filter((r) => r.requestType === "Access" || r.requestType === "Correction" || r.requestType === "Erasure")
     : [];
 }
 
