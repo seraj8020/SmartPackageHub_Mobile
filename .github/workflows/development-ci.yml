@@ -1,0 +1,156 @@
+# Development CI for SmartPackageHub Mobile — same typecheck and APK steps as QA.
+# Tests run here because Development now carries the Jest suite.
+# QA APK publishing stays on the QA branch; this workflow only uploads the artifact.
+name: Development Mobile
+
+on:
+  push:
+    branches: [Development]
+  pull_request:
+    branches: [Development]
+  workflow_dispatch:
+    inputs:
+      builder:
+        description: "APK builder (gradle = GitHub Actions; eas = Expo cloud)"
+        type: choice
+        options:
+          - gradle
+          - eas
+        default: gradle
+
+concurrency:
+  group: dev-mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEV_BUILDER: ${{ github.event.inputs.builder || vars.MOBILE_QA_BUILDER || 'gradle' }}
+  EXPO_PUBLIC_API_BASE_URL: http://34.47.185.139:5000
+
+jobs:
+  typecheck:
+    if: >
+      github.event_name == 'pull_request' ||
+      github.ref == 'refs/heads/Development'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Unit and feature tests
+        run: npx jest --coverage --runInBand --forceExit --testTimeout=60000
+
+      - name: Require 90% line coverage
+        run: |
+          node -e "const lines=require('./coverage/coverage-summary.json').total.lines; console.log('Mobile line coverage '+lines.pct+'% ('+lines.covered+'/'+lines.total+')'); if (lines.pct < 90) { console.error('Mobile line coverage is below 90%.'); process.exit(1); }"
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-coverage
+          path: coverage
+          retention-days: 7
+
+  apk-gradle:
+    needs: typecheck
+    if: >
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/Development' &&
+      (github.event.inputs.builder || vars.MOBILE_QA_BUILDER || 'gradle') == 'gradle'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install JS deps
+        run: npm ci
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+
+      - name: Expo prebuild (android)
+        env:
+          EXPO_PUBLIC_API_BASE_URL: ${{ env.EXPO_PUBLIC_API_BASE_URL }}
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+
+      - name: Build Development APK (assembleRelease)
+        working-directory: android
+        env:
+          EXPO_PUBLIC_API_BASE_URL: ${{ env.EXPO_PUBLIC_API_BASE_URL }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sph-development-android-apk
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  apk-eas:
+    needs: typecheck
+    if: >
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/Development' &&
+      (github.event.inputs.builder || vars.MOBILE_QA_BUILDER || 'gradle') == 'eas'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Setup Expo / EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+          packager: npm
+
+      - name: EAS build (QA APK profile, Android)
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Missing EXPO_TOKEN secret."
+            exit 1
+          fi
+          # The development EAS profile is a local dev client pointed at a LAN API.
+          # CI uses the qa APK profile, matching the Gradle job's API URL.
+          eas build --platform android --profile qa --non-interactive --no-wait
