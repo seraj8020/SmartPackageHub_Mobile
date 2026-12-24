@@ -308,7 +308,7 @@ describe("navigation", () => {
         <ResidentStackNavigator />
       </NavigationContainer>,
     );
-    await waitFor(() => expect(screen.getByText("Why are you returning?")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
     draft.unmount();
 
     const consentApi = jest.requireMock("@/features/authentication/services/consentApi");

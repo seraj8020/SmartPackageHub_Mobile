@@ -28,7 +28,7 @@ export type ResidentStackParamList = {
   };
   ReturnRequested: {
     packageLabel: string;
-    reasonLabel: string;
+    reasonLabel?: string;
     note?: string;
     /** Local file URIs of photos that uploaded successfully (for confirmation thumbnails). */
     photoUris?: string[];
