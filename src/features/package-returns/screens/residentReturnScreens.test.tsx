@@ -44,31 +44,25 @@ describe("resident return screens", () => {
     }));
   });
 
-  it("requires a reason and submits a return", async () => {
+  it("submits a return with optional note and photos", async () => {
     returnApi.requestPackageReturn.mockResolvedValue({ id: "ret-1" });
     const props = navProps({
       route: { params: { packageId: "pkg-1", packageLabel: "PKG001" } },
     });
     renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("Why are you returning?")).toBeTruthy());
-    fireEvent.press(screen.getByText("Submit return request"));
-    expect(screen.getByText("Choose a reason for your return.")).toBeTruthy();
-    fireEvent.press(screen.getByText("Damaged inside"));
+    await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
     fireEvent.press(screen.getByText("Submit return request"));
     await waitFor(() => expect(props.navigation.replace).toHaveBeenCalled());
   });
 
-  it("requires a note for Other and shows submit errors", async () => {
+  it("handles submit errors and note entry", async () => {
     returnApi.requestPackageReturn.mockRejectedValue(new Error("Unable to request return."));
     const props = navProps({
       route: { params: { packageId: "pkg-1", packageLabel: "PKG001" } },
     });
     renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("Other")).toBeTruthy());
-    fireEvent.press(screen.getByText("Other"));
-    fireEvent.press(screen.getByText("Submit return request"));
-    expect(screen.getByText("Add a note for “Other”.")).toBeTruthy();
-    fireEvent.changeText(screen.getByLabelText("Return note, required"), "Changed my mind");
+    await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
+    fireEvent.changeText(screen.getByLabelText("Return note, optional"), "Changed my mind");
     fireEvent.press(screen.getByText("Submit return request"));
     await waitFor(() => expect(screen.getByText("Unable to request return.")).toBeTruthy());
   });
@@ -92,7 +86,6 @@ describe("resident return screens", () => {
     draftApi.getReturnRequestDraft.mockResolvedValue({
       packageId: "pkg-1",
       packageLabel: "PKG001",
-      reason: "DamagedInside",
       note: "Box torn",
       photos: [
         { uri: "file://one.jpg", sortOrder: 0 },
@@ -134,7 +127,7 @@ describe("resident return screens", () => {
       route: { params: { packageId: "pkg-1", packageLabel: "PKG001" } },
     });
     const { unmount } = renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("Damaged inside")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
     fireEvent.press(screen.getByLabelText("Add return photo"));
     await waitFor(() =>
       expect(screen.getByText("Camera permission is needed to add a return photo.")).toBeTruthy(),
@@ -152,10 +145,9 @@ describe("resident return screens", () => {
     returnApi.requestPackageReturn.mockResolvedValue({ id: "ret-1" });
     returnApi.uploadReturnPhoto.mockRejectedValue(new Error("Upload failed"));
     renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("Damaged inside")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
     fireEvent.press(screen.getByLabelText("Add return photo"));
     await waitFor(() => expect(screen.getByLabelText("View photo 1 full screen")).toBeTruthy());
-    fireEvent.press(screen.getByText("Damaged inside"));
     fireEvent.press(screen.getByText("Submit return request"));
     await waitFor(() => expect(screen.getByText("Retry photo upload")).toBeTruthy());
     returnApi.uploadReturnPhoto.mockResolvedValue(undefined);
@@ -180,8 +172,7 @@ describe("resident return screens", () => {
 
     sessionApi.getResidentSession.mockResolvedValue(null);
     renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("Damaged inside")).toBeTruthy());
-    fireEvent.press(screen.getByText("Damaged inside"));
+    await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
     fireEvent.press(screen.getByText("Submit return request"));
     await waitFor(() =>
       expect(screen.getByText("Your session has expired. Please sign in again.")).toBeTruthy(),
@@ -200,7 +191,7 @@ describe("resident return screens", () => {
       route: { params: { packageId: "pkg-1", packageLabel: "PKG001" } },
     });
     renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("Damaged inside")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
     fireEvent.press(screen.getByLabelText("Add return photo"));
     await waitFor(() =>
       expect(
@@ -211,7 +202,7 @@ describe("resident return screens", () => {
     );
   });
 
-  it("rejects an oversized Other note and library picker failures", async () => {
+  it("handles library picker failures", async () => {
     (Alert.alert as jest.Mock).mockImplementation((_t, _m, buttons) => {
       buttons?.[1]?.onPress?.();
     });
@@ -224,12 +215,11 @@ describe("resident return screens", () => {
       route: { params: { packageId: "pkg-1", packageLabel: "PKG001" } },
     });
     renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
-    await waitFor(() => expect(screen.getByText("Other")).toBeTruthy());
-    fireEvent.press(screen.getByText("Other"));
-    fireEvent.changeText(screen.getByLabelText("Return note, required"), "Changed my mind");
+    await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
     fireEvent.press(screen.getByLabelText("Add return photo"));
     await waitFor(() =>
       expect(screen.getByText("Could not open your photo library. Please try again.")).toBeTruthy(),
     );
   });
 });
+
