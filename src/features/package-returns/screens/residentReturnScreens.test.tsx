@@ -51,8 +51,23 @@ describe("resident return screens", () => {
     });
     renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
     await waitFor(() => expect(screen.getByText("Note (optional)")).toBeTruthy());
+    expect(screen.queryByText("Why are you returning?")).toBeNull();
+    expect(screen.queryByText("Damaged inside")).toBeNull();
+    expect(screen.queryByText("Other")).toBeNull();
     fireEvent.press(screen.getByText("Submit return request"));
+    await waitFor(() =>
+      expect(returnApi.requestPackageReturn).toHaveBeenCalledWith(
+        "pkg-1",
+        residentSession.residentId,
+        "DamagedInside",
+        undefined,
+      ),
+    );
     await waitFor(() => expect(props.navigation.replace).toHaveBeenCalled());
+    expect(props.navigation.replace).toHaveBeenCalledWith(
+      "ReturnRequested",
+      expect.not.objectContaining({ reasonLabel: expect.anything() }),
+    );
   });
 
   it("handles submit errors and note entry", async () => {
@@ -72,12 +87,14 @@ describe("resident return screens", () => {
       route: {
         params: {
           packageLabel: "PKG001",
-          reasonLabel: "Damaged inside",
+          note: "Box torn",
         },
       },
     });
     renderWithProviders(<ResidentReturnRequestedScreen {...(props as never)} />);
     expect(screen.getByText("Request received")).toBeTruthy();
+    expect(screen.queryByText("Return reason")).toBeNull();
+    expect(screen.getByText("Box torn")).toBeTruthy();
     fireEvent.press(screen.getByText("Back to history"));
     expect(props.navigation.navigate).toHaveBeenCalledWith("History");
   });

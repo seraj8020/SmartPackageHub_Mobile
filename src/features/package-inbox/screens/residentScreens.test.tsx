@@ -227,12 +227,18 @@ describe("resident screens", () => {
         packageId: "pkg-1",
         courier: "Amazon",
         pkgNumber: "PKG001",
-        collectedAt: "2026-12-01T10:00:00Z",
+        collectedAt: new Date().toISOString(),
         status: "Delivered",
       },
     ]);
     fireEvent.press(screen.getByText("All"));
     await waitFor(() => expect(screen.getByText("Package PKG001")).toBeTruthy());
+    expect(screen.queryByText("Why are you returning?")).toBeNull();
+    fireEvent.press(screen.getByText("Request return"));
+    expect(mockNavigate).toHaveBeenCalledWith("ReturnRequest", {
+      packageId: "pkg-1",
+      packageLabel: "PKG001",
+    });
   });
 
   it("validates a custom history range", async () => {
