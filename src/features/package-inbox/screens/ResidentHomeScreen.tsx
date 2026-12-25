@@ -17,7 +17,6 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import type { ResidentSessionState } from "@/features/authentication/models/auth.types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { CodApprovalDialog } from "@/features/package-inbox/components/CodApprovalDialog";
-import { OverdueCollectionDialog } from "@/features/package-inbox/components/OverdueCollectionDialog";
 import { InboxPackageCard } from "@/features/package-inbox/components/InboxPackageCard";
 import {
   getCachedResidentPackages,
@@ -29,6 +28,7 @@ import {
   loadDueOverdueReminderIds,
 } from "@/features/package-inbox/services/overdueCollectionReminder";
 import {
+  getPackageOverdueInfo,
   isResidentAwaitingPackage,
   isResidentInboxPackage,
 } from "@/features/package-inbox/utils/residentPackageStatus";
@@ -99,6 +99,11 @@ export function ResidentHomeScreen() {
       (pkg.status ?? "Received") === "Received",
   ).length;
 
+  const overduePackagesCount = useMemo(
+    () => inboxPackages.filter((p) => getPackageOverdueInfo(p).isOverdue).length,
+    [inboxPackages],
+  );
+
   // Re-check due reminders when the set of waiting packages changes (not on every poll).
   const shelvedKey = useMemo(
     () =>
@@ -110,7 +115,12 @@ export function ResidentHomeScreen() {
     [packages],
   );
   const dueOverduePackages = useMemo(
-    () => packages.filter((pkg) => pkg.status === "Shelved" && dueOverdueIds.has(pkg.id)),
+    () =>
+      packages.filter(
+        (pkg) =>
+          ((pkg.status ?? "Shelved") === "Shelved" || (pkg.status ?? "Shelved") === "Received") &&
+          (dueOverdueIds.has(pkg.id) || getPackageOverdueInfo(pkg).isOverdue),
+      ),
     [packages, dueOverdueIds],
   );
   // One modal at a time: the COD approval pop-up wins; the reminder shows once it closes.
@@ -248,18 +258,6 @@ export function ResidentHomeScreen() {
           }}
         />
       ) : null}
-      {showOverdueDialog ? (
-        <OverdueCollectionDialog
-          packages={dueOverduePackages}
-          onDismiss={() => {
-            const ids = dueOverduePackages.map((pkg) => pkg.id);
-            // Close immediately; saving is best-effort and logged on failure.
-            setDueOverdueIds(new Set());
-            const residentId = session?.residentId;
-            if (residentId) void dismissOverdueReminders(residentId, ids);
-          }}
-        />
-      ) : null}
       <View
         style={[
           styles.hero,
@@ -332,6 +330,16 @@ export function ResidentHomeScreen() {
         }
         ListHeaderComponent={
           <View>
+            {overduePackagesCount > 0 ? (
+              <View style={styles.overdueBanner}>
+                <Ionicons name="alert-circle" size={18} color="#BE123C" />
+                <Text style={styles.overdueBannerText}>
+                  {overduePackagesCount === 1
+                    ? "You have 1 overdue package at the hub. Please collect or schedule delivery."
+                    : `You have ${overduePackagesCount} overdue packages at the hub. Please collect or schedule delivery.`}
+                </Text>
+              </View>
+            ) : null}
             <Text style={styles.sectionTitle}>At hub & out for delivery</Text>
             <Text style={styles.sectionHint}>
               Arrival photo on each card · tap a package for details, authorize collector, or book delivery
@@ -486,4 +494,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   loadErrorAction: { color: colors.primary, fontSize: 12, fontWeight: "700", marginTop: 10 },
+  overdueBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FFE4E6",
+    borderColor: "#FECDD3",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  overdueBannerText: {
+    flex: 1,
+    color: "#BE123C",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 17,
+  },
 });

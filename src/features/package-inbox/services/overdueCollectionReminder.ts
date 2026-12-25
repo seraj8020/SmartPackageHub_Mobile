@@ -10,6 +10,7 @@ import { API, authHeaders } from "@/shared/services/apiClient";
 
 function logReminderFailure(action: string, cause: unknown): void {
   const detail = cause instanceof Error ? cause.message : String(cause);
+  if (detail.includes("HTTP 404")) return;
   console.warn(`[overdueReminder] ${action} failed: ${detail}`);
 }
 
