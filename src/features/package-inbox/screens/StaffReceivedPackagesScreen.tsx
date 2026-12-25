@@ -32,9 +32,13 @@ import { invalidateDispatchedPackagesCache } from "@/features/package-handover/s
 import { useShelfPicker } from "@/features/shelf-management/hooks/useShelfPicker";
 import { rowFromShelfCode } from "@/features/shelf-management/utils/shelfCapacity";
 import {
-  arrivalPhotoRequestHeaders,
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  staffArrivalThumbUrl,
+  warmArrivalThumbs,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import {
   getSocieties,
-  staffArrivalPhotoProxyUrl,
   type HubPackage,
 } from "@/shared/services/packageApi";
 import { tokenStorage } from "@/shared/services/tokenStorage";
@@ -83,6 +87,8 @@ export function StaffReceivedPackagesScreen() {
           return;
         }
         setSession(stored);
+        // Heading-only — societies are TTL-cached; skip once we already have a name.
+        if (societyName !== "Society") return;
         try {
           const societies = await getSocieties();
           const match = societies.find((item) => item.id === stored.primarySocietyId);
@@ -96,7 +102,7 @@ export function StaffReceivedPackagesScreen() {
       return () => {
         active = false;
       };
-    }, [navigation]),
+    }, [navigation, societyName]),
   );
 
   const societyId = session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
@@ -166,15 +172,40 @@ function StaffReceivedBody({
   const [receipt, setReceipt] = useState<ConfirmIntakeResult | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
-
-  useEffect(() => {
-    void arrivalPhotoRequestHeaders(staffArrivalPhotoProxyUrl("preload"))
-      .then(setPhotoHeaders)
-      .catch(() => undefined);
-  }, []);
+  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(
+    () => getArrivalPhotoHeadersSync(),
+  );
 
   const received = hubPackages.filter((pkg) => (pkg.status ?? "Received") === "Received");
+  const receivedPhotoKey = received
+    .filter((pkg) => pkg.hasArrivalPhoto)
+    .map((pkg) => pkg.id)
+    .join(",");
+
+  useEffect(() => {
+    let active = true;
+    void ensureArrivalPhotoHeaders().then((headers) => {
+      if (active && headers) setPhotoHeaders(headers);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Warm first visible thumbs with the package list so Image often paints with row text.
+  useEffect(() => {
+    if (!receivedPhotoKey) return;
+    let active = true;
+    const urls = received.map(staffArrivalThumbUrl);
+    void warmArrivalThumbs(urls, { maxWaitMs: photoHeaders ? 150 : 400 }).then((headers) => {
+      if (active && headers) setPhotoHeaders(headers);
+    });
+    return () => {
+      active = false;
+    };
+    // receivedPhotoKey captures identity; received used only for URLs inside effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional keying by photo set
+  }, [receivedPhotoKey]);
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const filteredReceived = normalizedSearch
     ? received.filter((pkg) =>
@@ -184,11 +215,13 @@ function StaffReceivedBody({
     : received;
   const selectedShelf = shelfPicker.findOption(shelf);
 
-  // Admin may change shelf codes/capacity while staff is logged in — refetch on every focus.
+  // Soft-refresh shelves on focus (uses inventory TTL). Hard reload stays after assign.
+  // Suggest once until a package is selected (selection path calls suggestShelf with tower).
   useFocusEffect(
     useCallback(() => {
       if (!societyId) return;
-      shelfPicker.reload();
+      shelfPicker.refresh();
+      if (suggested) return;
       void suggestShelf(societyId)
         .then((result) => {
           if (!result.shelfCode) return;
@@ -197,7 +230,7 @@ function StaffReceivedBody({
           setRow(rowFromShelfCode(result.shelfCode));
         })
         .catch(() => undefined);
-    }, [societyId, shelfPicker.reload]),
+    }, [societyId, shelfPicker.refresh, suggested]),
   );
 
   useEffect(() => {
@@ -548,10 +581,10 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.packageCard,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.05)",
+    borderColor: colors.packageCardBorder,
     padding: 12,
     marginBottom: 10,
   },

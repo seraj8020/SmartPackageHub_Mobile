@@ -1,27 +1,35 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
+import { RequestReturnPanel } from "@/features/package-returns/components/RequestReturnPanel";
+import { getReturnRequestEligibility } from "@/features/package-returns/utils/residentReturnEligibility";
+import { formatPackageReturnReason, formatPackageReturnStatus } from "@/features/package-returns/utils/returnReasonLabels";
 import {
   getResidentHistory,
   type HistoryItem,
   type ResidentHistoryRange,
 } from "@/shared/services/packageApi";
+import { API, authTokenHeader } from "@/shared/services/apiClient";
+import { DateField, parseDateOnlyLocal } from "@/shared/components/DateField";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
+import type { ResidentStackParamList } from "@/app/navigation/types";
 
 type HistoryPreset = "all" | "thisMonth" | "lastMonth" | "custom";
+type Navigation = NativeStackNavigationProp<ResidentStackParamList, "History">;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -55,9 +63,9 @@ function validateRange(fromDate: string, toDate: string): string | null {
   const from = fromDate.trim();
   const to = toDate.trim();
   if (!from && !to) return null;
-  if (!from || !to) return "Enter both From and To dates (YYYY-MM-DD).";
+  if (!from || !to) return "Pick both From and To dates.";
   if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
-    return "Use YYYY-MM-DD for both dates.";
+    return "Pick valid From and To dates.";
   }
   if (from > to) return "From date cannot be after To date.";
   return null;
@@ -74,6 +82,7 @@ function historyTrackingLine(item: HistoryItem): string | null {
 }
 
 export function ResidentHistoryScreen() {
+  const navigation = useNavigation<Navigation>();
   const insets = useSafeAreaInsets();
   const [preset, setPreset] = useState<HistoryPreset>("all");
   const [fromDate, setFromDate] = useState("");
@@ -84,6 +93,12 @@ export function ResidentHistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [residentId, setResidentId] = useState("");
+  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    void authTokenHeader().then(setPhotoHeaders).catch(() => setPhotoHeaders({}));
+  }, []);
 
   const load = useCallback(async (range?: ResidentHistoryRange, isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -92,9 +107,11 @@ export function ResidentHistoryScreen() {
       const session = await getResidentSession();
       if (!session) {
         setItems([]);
+        setResidentId("");
         setError("Your session has expired. Please sign in again.");
         return;
       }
+      setResidentId(session.residentId);
       const history = await getResidentHistory(session.residentId, range);
       setItems(history.sort((a, b) => (Date.parse(b.collectedAt) || 0) - (Date.parse(a.collectedAt) || 0)));
       appliedRangeRef.current = range;
@@ -175,40 +192,26 @@ export function ResidentHistoryScreen() {
         <View style={styles.rangeCard}>
           <Text style={styles.rangeTitle}>Date range</Text>
           <View style={styles.rangeRow}>
-            <View style={styles.rangeField}>
-              <Text style={styles.rangeLabel}>From</Text>
-              <TextInput
-                value={fromDate}
-                onChangeText={(value) => {
-                  setFromDate(value);
-                  setPreset("custom");
-                }}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor="#9CA3AF"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="numbers-and-punctuation"
-                maxLength={10}
-                style={styles.rangeInput}
-              />
-            </View>
-            <View style={styles.rangeField}>
-              <Text style={styles.rangeLabel}>To</Text>
-              <TextInput
-                value={toDate}
-                onChangeText={(value) => {
-                  setToDate(value);
-                  setPreset("custom");
-                }}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor="#9CA3AF"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="numbers-and-punctuation"
-                maxLength={10}
-                style={styles.rangeInput}
-              />
-            </View>
+            <DateField
+              label="From"
+              value={fromDate}
+              onChange={(value) => {
+                setFromDate(value);
+                setPreset("custom");
+              }}
+              maximumDate={parseDateOnlyLocal(toDate) ?? undefined}
+              placeholder="Pick from date"
+            />
+            <DateField
+              label="To"
+              value={toDate}
+              onChange={(value) => {
+                setToDate(value);
+                setPreset("custom");
+              }}
+              minimumDate={parseDateOnlyLocal(fromDate) ?? undefined}
+              placeholder="Pick to date"
+            />
           </View>
           <Pressable
             style={styles.searchButton}
@@ -236,13 +239,35 @@ export function ResidentHistoryScreen() {
         ) : (
           items.map((item, index) => {
             const trackingLine = historyTrackingLine(item);
+            const eligibility = getReturnRequestEligibility({
+              status: item.status,
+              packageStatus: item.packageStatus,
+              returnStatus: item.returnStatus,
+              deliveredAt: item.collectedAt,
+              fromDeliveryHistory: true,
+            });
+            const returnStatus = item.returnStatus ||
+              (/^Return(Requested|Received|Shelved)$/i.test(item.packageStatus ?? "") ? item.packageStatus : undefined);
             return (
               <View key={item.id || `${item.pkgNumber ?? "package"}-${index}`} style={styles.card}>
-                <View style={styles.statusIcon}>
-                  <Ionicons name="checkmark-circle-outline" size={17} color="#10B981" />
+                <View
+                  style={[styles.statusIcon, eligibility.alreadyRequested && styles.requestedStatusIcon]}
+                >
+                  <Ionicons
+                    name={eligibility.alreadyRequested ? "return-up-back-outline" : "checkmark-circle-outline"}
+                    size={17}
+                    color={eligibility.alreadyRequested ? "#E11D48" : "#10B981"}
+                  />
                 </View>
                 <View style={styles.cardContent}>
-                  <Text style={styles.courier}>{item.courier}</Text>
+                  <View style={styles.cardTopRow}>
+                    <Text style={styles.courier}>{item.courier}</Text>
+                    {returnStatus ? (
+                      <Text style={styles.returnStatusBadge}>{formatPackageReturnStatus(returnStatus)}</Text>
+                    ) : (
+                      <Text style={styles.deliveredStatusBadge}>Delivered</Text>
+                    )}
+                  </View>
                   {item.category ? (
                     <Text style={styles.category} numberOfLines={1}>
                       {item.category}
@@ -256,12 +281,48 @@ export function ResidentHistoryScreen() {
                       {trackingLine}
                     </Text>
                   ) : null}
+                  {item.isDamaged ? <Text style={styles.damageChip}>Damaged on arrival</Text> : null}
                   <Text style={styles.deliveryInfo}>
                     {formatDisplayTimestamp(item.collectedAt)}
                     {item.methodOfDelivery || item.method
                       ? ` · ${item.methodOfDelivery || item.method}`
                       : ""}
                   </Text>
+                  {eligibility.alreadyRequested ? (
+                    <View style={styles.returnSummary}>
+                      {item.returnReason ? <Text style={styles.returnReason}>{formatPackageReturnReason(item.returnReason)}</Text> : null}
+                      {item.returnNote ? (
+                        <Text style={styles.returnNote} numberOfLines={2}>
+                          {item.returnNote}
+                        </Text>
+                      ) : null}
+                      {item.returnPhotos?.length && residentId ? (
+                        <View style={styles.returnPhotos}>
+                          {item.returnPhotos.map((photo, photoIndex) => (
+                            <Image
+                              key={photo.id || `${item.packageId}-photo-${photoIndex}`}
+                              source={{
+                                uri: `${API}/residents/${encodeURIComponent(residentId)}/packages/${encodeURIComponent(item.packageId)}/return-photos/${encodeURIComponent(photo.id)}`,
+                                headers: photoHeaders,
+                              }}
+                              style={styles.returnPhoto}
+                              accessibilityLabel={`Return evidence photo ${photoIndex + 1}`}
+                            />
+                          ))}
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
+                  <RequestReturnPanel
+                    compact
+                    eligibility={eligibility}
+                    onRequest={() =>
+                      navigation.navigate("ReturnRequest", {
+                        packageId: item.packageId,
+                        packageLabel: item.pkgNumber || item.trackingNumber || item.courier,
+                      })
+                    }
+                  />
                 </View>
               </View>
             );
@@ -307,26 +368,6 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   rangeRow: { flexDirection: "row", gap: 10 },
-  rangeField: { flex: 1 },
-  rangeLabel: {
-    color: colors.textMuted,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-    marginBottom: 6,
-  },
-  rangeInput: {
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 10,
-    backgroundColor: colors.background,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: colors.text,
-    fontSize: 13,
-    fontVariant: ["tabular-nums"],
-  },
   searchButton: {
     marginTop: 12,
     minHeight: 42,
@@ -348,8 +389,8 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 13,
     borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.05)",
-    backgroundColor: colors.surface,
+    borderColor: colors.packageCardBorder,
+    backgroundColor: colors.packageCard,
   },
   statusIcon: {
     width: 32,
@@ -361,6 +402,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ECFDF5",
   },
   cardContent: { flex: 1, minWidth: 0 },
+  cardTopRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 },
   courier: {
     alignSelf: "flex-start",
     color: "#B45309",
@@ -371,6 +413,32 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     overflow: "hidden",
     backgroundColor: "#FEF3C7",
+  },
+  returnStatusBadge: {
+    flexShrink: 0,
+    color: "#9F1239",
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 9,
+    fontWeight: "800",
+    overflow: "hidden",
+  },
+  deliveredStatusBadge: {
+    flexShrink: 0,
+    color: "#047857",
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 9,
+    fontWeight: "800",
+    overflow: "hidden",
   },
   category: { marginTop: 6, color: "#4B5563", fontSize: 13, fontWeight: "600" },
   packageNumber: {
@@ -387,6 +455,33 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   deliveryInfo: { marginTop: 4, color: "#9CA3AF", fontSize: 11 },
+  damageChip: {
+    alignSelf: "flex-start",
+    marginTop: 7,
+    borderWidth: 1,
+    borderColor: "#FED7AA",
+    borderRadius: 6,
+    backgroundColor: "#FFF7ED",
+    color: "#B45309",
+    fontSize: 10,
+    fontWeight: "800",
+    overflow: "hidden",
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  returnSummary: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+    backgroundColor: "#FFF1F2",
+  },
+  returnReason: { color: "#BE123C", fontSize: 12, fontWeight: "700" },
+  returnNote: { marginTop: 4, color: "#9F1239", fontSize: 11, lineHeight: 15 },
+  returnPhotos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  returnPhoto: { width: 64, height: 64, borderRadius: 8, backgroundColor: "#FCE7F3" },
+  requestedStatusIcon: { backgroundColor: "#FFF1F2" },
   empty: {
     alignItems: "center",
     paddingHorizontal: 20,

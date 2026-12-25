@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -17,6 +17,7 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import type { ResidentSessionState } from "@/features/authentication/models/auth.types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { CodApprovalDialog } from "@/features/package-inbox/components/CodApprovalDialog";
+import { OverdueCollectionDialog } from "@/features/package-inbox/components/OverdueCollectionDialog";
 import { InboxPackageCard } from "@/features/package-inbox/components/InboxPackageCard";
 import {
   getCachedResidentPackages,
@@ -24,14 +25,24 @@ import {
   setCachedResidentPackages,
 } from "@/features/package-inbox/services/residentPackageCache";
 import {
+  dismissOverdueReminders,
+  loadDueOverdueReminderIds,
+} from "@/features/package-inbox/services/overdueCollectionReminder";
+import {
+  getPackageOverdueInfo,
   isResidentAwaitingPackage,
   isResidentInboxPackage,
 } from "@/features/package-inbox/utils/residentPackageStatus";
 import {
-  arrivalPhotoRequestHeaders,
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  prefetchArrivalThumbs,
+  residentArrivalThumbUrl,
+  warmArrivalThumbs,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import {
   getResidentPackages,
   getSocieties,
-  residentArrivalPhotoProxyUrl,
   type HubPackage,
 } from "@/shared/services/packageApi";
 import { colors } from "@/shared/theme/colors";
@@ -53,7 +64,13 @@ export function ResidentHomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dismissedCodIds, setDismissedCodIds] = useState<Set<string>>(new Set());
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
+  const [dueOverdueIds, setDueOverdueIds] = useState<Set<string>>(new Set());
+  const [overdueCheckTick, setOverdueCheckTick] = useState(0);
+  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(
+    () => getArrivalPhotoHeadersSync(),
+  );
+  const photoHeadersRef = useRef(photoHeaders);
+  photoHeadersRef.current = photoHeaders;
 
   const inboxPackages = useMemo(
     () =>
@@ -83,6 +100,29 @@ export function ResidentHomeScreen() {
       (pkg.status ?? "Received") === "Received",
   ).length;
 
+  const overduePackagesCount = useMemo(
+    () => inboxPackages.filter((p) => getPackageOverdueInfo(p).isOverdue).length,
+    [inboxPackages],
+  );
+
+  // Re-check due reminders when the set of waiting packages changes (not on every poll).
+  const shelvedKey = useMemo(
+    () =>
+      packages
+        .filter((pkg) => pkg.status === "Shelved")
+        .map((pkg) => pkg.id)
+        .sort()
+        .join(","),
+    [packages],
+  );
+  const dueOverduePackages = useMemo(
+    () => packages.filter((pkg) => pkg.status === "Shelved" && dueOverdueIds.has(pkg.id)),
+    [packages, dueOverdueIds],
+  );
+  // One modal at a time: the COD approval pop-up wins; the reminder shows once it closes.
+  // Independent of the CashOnDelivery flag — with COD off, pendingCod is always null.
+  const showOverdueDialog = !pendingCod && dueOverduePackages.length > 0;
+
   // Bell badge: same open set as the inbox list (API drops Delivered).
   const awaitingCount = packages.filter(isResidentAwaitingPackage).length;
 
@@ -100,10 +140,30 @@ export function ResidentHomeScreen() {
         }
         setSession(stored);
 
+        const headersPromise = ensureArrivalPhotoHeaders();
         const cached = getCachedResidentPackages(stored.residentId);
         const cacheFresh = isResidentPackagesCacheFresh(stored.residentId);
-        // Stale-while-revalidate: show cache immediately, only spinner on cold start.
+
+        const syncThumbs = async (rows: HubPackage[], waitMs: number) => {
+          const urls = rows
+            .filter(isResidentInboxPackage)
+            .map((pkg) => residentArrivalThumbUrl(pkg, stored.residentId));
+          if (waitMs <= 0) {
+            const headers = await headersPromise;
+            setPhotoHeaders(headers);
+            void prefetchArrivalThumbs(urls, headers);
+            return headers;
+          }
+          const headers = await warmArrivalThumbs(urls, { maxWaitMs: waitMs });
+          setPhotoHeaders(headers);
+          return headers;
+        };
+
+        // Stale-while-revalidate: show cache once thumbs are warmed (short cap).
         if (cached && cached.length >= 0) {
+          if (!isRefresh) {
+            await syncThumbs(cached, photoHeadersRef.current ? 150 : 400);
+          }
           setPackages(cached);
           setLoading(false);
         } else if (!isRefresh) {
@@ -115,12 +175,22 @@ export function ResidentHomeScreen() {
           return;
         }
 
-        const [societies, pkgs] = await Promise.all([
-          getSocieties().catch(() => []),
+        // Society name is heading-only — do not refetch it on every COD/inbox poll.
+        if (!societyName) {
+          void getSocieties()
+            .then((societies) => {
+              const match = societies.find((item) => item.id === stored.societyId);
+              setSocietyName(match?.name ?? "");
+            })
+            .catch(() => undefined);
+        }
+
+        const [pkgs] = await Promise.all([
           getResidentPackages(stored.residentId),
+          headersPromise,
         ]);
-        const match = societies.find((item) => item.id === stored.societyId);
-        setSocietyName(match?.name ?? "");
+        // Polls should not stall on thumb prefetch; first paint may wait briefly.
+        await syncThumbs(pkgs, isRefresh ? 0 : 350);
         setPackages(pkgs);
         setCachedResidentPackages(stored.residentId, pkgs);
         setLoadError(null);
@@ -131,24 +201,37 @@ export function ResidentHomeScreen() {
         setRefreshing(false);
       }
     },
-    [navigation],
+    [navigation, societyName],
   );
 
   useEffect(() => {
-    // Resolve auth headers once for all arrival thumbs on this screen.
-    void arrivalPhotoRequestHeaders(
-      residentArrivalPhotoProxyUrl("preload", "preload"),
-    )
-      .then(setPhotoHeaders)
-      .catch(() => undefined);
-  }, []);
+    const residentId = session?.residentId;
+    if (!residentId || !shelvedKey) {
+      setDueOverdueIds(new Set());
+      return undefined;
+    }
+
+    let active = true;
+    void loadDueOverdueReminderIds(residentId).then((ids) => {
+      if (active) setDueOverdueIds(ids);
+    });
+    return () => {
+      active = false;
+    };
+  }, [session?.residentId, shelvedKey, overdueCheckTick]);
 
   useFocusEffect(
     useCallback(() => {
-      // Always revalidate on focus so a just-booked door slot shows immediately
-      // (cache may still be "fresh" from before booking).
-      void load(true);
-      // Single poller — faster while COD is pending, otherwise soft refresh.
+      // Picks up the next daily reminder slot when the resident returns to Home.
+      setOverdueCheckTick((value) => value + 1);
+    }, []),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      // Soft focus — door booking upserts the resident package cache immediately.
+      void load(false);
+      // Poller still forces so COD / status changes land while the screen is open.
       const intervalMs = pendingCodCount > 0 ? 8000 : 20000;
       const timer = setInterval(() => {
         void load(true);
@@ -171,7 +254,18 @@ export function ResidentHomeScreen() {
           }}
         />
       ) : null}
-
+      {showOverdueDialog ? (
+        <OverdueCollectionDialog
+          packages={dueOverduePackages}
+          onDismiss={() => {
+            const ids = dueOverduePackages.map((pkg) => pkg.id);
+            // Close immediately; saving is best-effort and logged on failure.
+            setDueOverdueIds(new Set());
+            const residentId = session?.residentId;
+            if (residentId) void dismissOverdueReminders(residentId, ids);
+          }}
+        />
+      ) : null}
       <View
         style={[
           styles.hero,
@@ -201,10 +295,11 @@ export function ResidentHomeScreen() {
               }
               // No COD pending — refresh so newly shelved packages / badge update immediately.
               void load(true);
+              // Bell history is disabled; COD approval remains handled above.
             }}
             style={styles.bell}
             accessibilityRole="button"
-            accessibilityLabel={
+    accessibilityLabel={
               showBellBadge
                 ? awaitingCount > 0
                   ? `Notifications, ${awaitingCount} packages awaiting you`
@@ -243,6 +338,16 @@ export function ResidentHomeScreen() {
         }
         ListHeaderComponent={
           <View>
+            {overduePackagesCount > 0 ? (
+              <View style={styles.overdueBanner}>
+                <Ionicons name="alert-circle" size={18} color="#BE123C" />
+                <Text style={styles.overdueBannerText}>
+                  {overduePackagesCount === 1
+                    ? "You have 1 overdue package at the hub. Please collect or schedule delivery."
+                    : `You have ${overduePackagesCount} overdue packages at the hub. Please collect or schedule delivery.`}
+                </Text>
+              </View>
+            ) : null}
             <Text style={styles.sectionTitle}>At hub & out for delivery</Text>
             <Text style={styles.sectionHint}>
               Arrival photo on each card · tap a package for details, authorize collector, or book delivery
@@ -397,4 +502,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   loadErrorAction: { color: colors.primary, fontSize: 12, fontWeight: "700", marginTop: 10 },
+  overdueBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FFE4E6",
+    borderColor: "#FECDD3",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  overdueBannerText: {
+    flex: 1,
+    color: "#BE123C",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 17,
+  },
 });

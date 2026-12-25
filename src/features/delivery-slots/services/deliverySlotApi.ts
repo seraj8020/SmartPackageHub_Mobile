@@ -44,18 +44,35 @@ function toWindow(row: Record<string, unknown>): DeliverySlotWindow {
     remaining: numberOf(row, "remaining", "Remaining"),
     isFull: boolOf(row, "isFull", "IsFull") || numberOf(row, "remaining", "Remaining") === 0,
     isDefaultWindow: boolOf(row, "isDefaultWindow", "IsDefaultWindow"),
+    isPast: boolOf(row, "isPast", "IsPast"),
   };
 }
 
 function toAvailability(row: Record<string, unknown>): DeliverySlotAvailability {
   const windowsRaw = (row.windows ?? row.Windows ?? []) as Array<Record<string, unknown>>;
+  const remaining = numberOf(row, "remainingRescheduleAttempts", "RemainingRescheduleAttempts");
+  const maxAttempts = numberOf(row, "maxRescheduleAttempts", "MaxRescheduleAttempts");
+  const used = numberOf(row, "residentBookingCount", "ResidentBookingCount");
   return {
     date: textOf(row, "date", "Date"),
     windows: Array.isArray(windowsRaw) ? windowsRaw.map(toWindow) : [],
+    ...(row.remainingRescheduleAttempts != null || row.RemainingRescheduleAttempts != null
+      ? { remainingRescheduleAttempts: remaining }
+      : {}),
+    ...(row.maxRescheduleAttempts != null || row.MaxRescheduleAttempts != null
+      ? { maxRescheduleAttempts: maxAttempts || 3 }
+      : {}),
+    ...(row.residentBookingCount != null || row.ResidentBookingCount != null
+      ? { residentBookingCount: used }
+      : {}),
   };
 }
 
 function toBooking(row: Record<string, unknown>): DeliverySlotBooking {
+  const message = textOf(row, "message", "Message") || undefined;
+  const remainingRaw = row.remainingRescheduleAttempts ?? row.RemainingRescheduleAttempts;
+  const maxRaw = row.maxRescheduleAttempts ?? row.MaxRescheduleAttempts;
+  const usedRaw = row.residentBookingCount ?? row.ResidentBookingCount;
   return {
     id: textOf(row, "id", "Id"),
     societyId: textOf(row, "societyId", "SocietyId"),
@@ -67,17 +84,30 @@ function toBooking(row: Record<string, unknown>): DeliverySlotBooking {
     notes: textOf(row, "notes", "Notes"),
     pkgNumber: textOf(row, "pkgNumber", "PkgNumber") || undefined,
     courier: textOf(row, "courier", "Courier") || undefined,
+    ...(message ? { message } : {}),
+    ...(remainingRaw != null
+      ? { remainingRescheduleAttempts: numberOf(row, "remainingRescheduleAttempts", "RemainingRescheduleAttempts") }
+      : {}),
+    ...(maxRaw != null
+      ? { maxRescheduleAttempts: numberOf(row, "maxRescheduleAttempts", "MaxRescheduleAttempts") || 3 }
+      : {}),
+    ...(usedRaw != null
+      ? { residentBookingCount: numberOf(row, "residentBookingCount", "ResidentBookingCount") }
+      : {}),
   };
 }
 
 export async function getDeliverySlotAvailability(
   societyId: string,
   date: string,
+  packageId?: string,
 ): Promise<DeliverySlotAvailability> {
-  const url =
-    `${API}/delivery-slots/availability` +
-    `?societyId=${encodeURIComponent(societyId)}` +
-    `&date=${encodeURIComponent(date)}`;
+  const params = new URLSearchParams({
+    societyId,
+    date,
+  });
+  if (packageId?.trim()) params.set("packageId", packageId.trim());
+  const url = `${API}/delivery-slots/availability?${params.toString()}`;
   const response = await apiFetch(url, { headers: await authHeaders() });
   if (!response.ok) {
     const err = (await response.json().catch(() => ({}))) as {

@@ -34,6 +34,7 @@ export interface HubPackage {
   widthCm?: number;
   heightCm?: number;
   receivedAt: string;
+  shelfAssignedAtUtc?: string;
   deliveredAt?: string;
   category: string;
   shelfCode?: string;
@@ -46,6 +47,12 @@ export interface HubPackage {
   shelfCapacity?: number;
   isColdStorage?: boolean;
   status?: PackageLifecycleStatus;
+  returnStatus?: string;
+  returnReason?: string;
+  returnNote?: string;
+  /** Resident-provided evidence for a return request; distinct from intake damage photos. */
+  returnPhotos?: Array<{ id: string; photoUrl?: string }>;
+  returnRequestedAt?: string;
   isCod?: boolean;
   codAmount?: number;
   codApprovalStatus?: CodApprovalStatus;
@@ -62,6 +69,10 @@ export interface HubPackage {
   arrivalPhotoUrl?: string;
   /** True when PackageImage exists — open package detail to view the photo. */
   hasArrivalPhoto?: boolean;
+  /** True when package has been waiting longer than the threshold (default 24h). */
+  isOverdue?: boolean;
+  heldHours?: number;
+  overdueDays?: number;
   /** Active authorized collector for pickup on behalf of the resident. */
   authorizedCollectorName?: string;
   authorizedCollectorPhone?: string;
@@ -93,6 +104,7 @@ export interface ResidentPackageDetail extends HubPackage {
 
 export interface HistoryItem {
   id: string;
+  packageId: string;
   courier: string;
   collectedAt: string;
   category: string;
@@ -103,6 +115,20 @@ export interface HistoryItem {
   /** Courier AWB / airway bill. */
   courierAwb?: string;
   methodOfDelivery?: string;
+  /** Delivery attempt status from API (e.g. Completed) — not package lifecycle. */
+  deliveryStatus?: string;
+  /** @deprecated Prefer packageStatus for lifecycle checks. */
+  status?: string;
+  /** Package lifecycle: Delivered, ReturnRequested, … */
+  packageStatus?: string;
+  returnStatus?: string;
+  returnReason?: string;
+  returnNote?: string;
+  returnRequestedAt?: string;
+  /** Resident return evidence photo ids for history card thumbnails. */
+  returnPhotos?: Array<{ id: string }>;
+  /** Hub intake damage flag for history cards. */
+  isDamaged?: boolean;
 }
 
 export interface PackageStatusUpdateResponse {
@@ -136,7 +162,12 @@ function textOf(row: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
     const value = row[key] ?? row[Object.keys(row).find((candidate) => candidate.toLowerCase() === key.toLowerCase()) ?? ""];
     if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number") return String(value);
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    // System.Text.Json Guids are strings; tolerate accidental non-string ids.
+    if (value != null && typeof value === "object" && "toString" in value) {
+      const asText = String(value).trim();
+      if (asText && asText !== "[object Object]") return asText;
+    }
   }
   return "";
 }
@@ -231,6 +262,9 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
     receivedAt:
       textOf(row, "receivedAt", "ReceivedAt", "recievedAt", "RecievedAt") ||
       new Date().toISOString(),
+    shelfAssignedAtUtc:
+      textOf(row, "shelfAssignedAtUtc", "ShelfAssignedAtUtc", "shelfAssignedAt", "ShelfAssignedAt") ||
+      undefined,
     deliveredAt: textOf(row, "deliveredAt", "DeliveredAt") || undefined,
     category: textOf(row, "category", "Category", "description") || "Miscellaneous",
     shelfCode: textOf(row, "shelfCode", "ShelfCode") || undefined,
@@ -247,6 +281,10 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
     shelfCapacity: Number(row.shelfCapacity ?? row.ShelfCapacity) || undefined,
     isColdStorage: row.isColdStorage === true || row.IsColdStorage === true,
     status: textOf(row, "status", "Status") || undefined,
+    returnStatus: textOf(row, "returnStatus", "ReturnStatus") || undefined,
+    returnReason: textOf(row, "returnReason", "ReturnReason", "reason", "Reason") || undefined,
+    returnNote: textOf(row, "returnNote", "ReturnNote", "returnRequestNote", "ReturnRequestNote") || undefined,
+    returnRequestedAt: textOf(row, "returnRequestedAt", "ReturnRequestedAt", "requestedAt", "RequestedAt") || undefined,
     isCod: typeof isCodRaw === "boolean" ? isCodRaw : undefined,
     codAmount:
       typeof codAmountRaw === "number" ? codAmountRaw : Number(codAmountRaw) || undefined,
@@ -270,28 +308,81 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
       textOf(row, "authorizedCollectorPhone", "AuthorizedCollectorPhone") || undefined,
     authorizedCollectorNote:
       textOf(row, "authorizedCollectorNote", "AuthorizedCollectorNote") || undefined,
+    isOverdue:
+      typeof row.isOverdue === "boolean"
+        ? row.isOverdue
+        : typeof row.IsOverdue === "boolean"
+          ? row.IsOverdue
+          : undefined,
+    heldHours: Number(row.heldHours ?? row.HeldHours) || 0,
+    overdueDays: Number(row.overdueDays ?? row.OverdueDays) || 0,
     ...damage,
   };
 }
 
+const SOCIETIES_CACHE_TTL_MS = 60_000;
+let societiesCache: { at: number; value: Society[] } | null = null;
+let societiesInFlight: Promise<Society[]> | null = null;
+
+/** Drop cached societies (e.g. after sign-out). */
+export function clearSocietiesCache(): void {
+  societiesCache = null;
+  societiesInFlight = null;
+}
+
 export async function getSocieties(): Promise<Society[]> {
-  const response = await apiFetch(`${API}/societies`, {
-    headers: await authHeaders(),
-  });
-  if (!response.ok) {
-    const err = (await response.json().catch(() => ({}))) as {
-      message?: string;
-      Message?: string;
-    };
-    throw new Error(err.message ?? err.Message ?? `Failed to fetch societies (${response.status})`);
+  const now = Date.now();
+  if (societiesCache && now - societiesCache.at < SOCIETIES_CACHE_TTL_MS) {
+    return societiesCache.value;
   }
-  const rows = (await response.json()) as Array<Record<string, unknown>>;
-  return rows.map((row) => ({
-    id: textOf(row, "id", "Id"),
-    name: textOf(row, "name", "Name"),
-    contactEmail: textOf(row, "contactEmail", "ContactEmail") || undefined,
-    phone: textOf(row, "phone", "Phone") || undefined,
-  }));
+  if (societiesInFlight) return societiesInFlight;
+
+  societiesInFlight = (async () => {
+    try {
+      const response = await apiFetch(`${API}/societies`, {
+        headers: await authHeaders(),
+      });
+      if (!response.ok) {
+        const err = (await response.json().catch(() => ({}))) as {
+          message?: string;
+          Message?: string;
+        };
+        throw new Error(
+          err.message ?? err.Message ?? `Failed to fetch societies (${response.status})`,
+        );
+      }
+      const payload = (await response.json()) as unknown;
+      const rows = Array.isArray(payload)
+        ? payload
+        : Array.isArray((payload as { data?: unknown })?.data)
+          ? (payload as { data: unknown[] }).data
+          : [];
+      const value = rows
+        .map((row) => {
+          const record = (row ?? {}) as Record<string, unknown>;
+          const idRaw = record.id ?? record.Id;
+          const id =
+            typeof idRaw === "string"
+              ? idRaw.trim()
+              : idRaw != null
+                ? String(idRaw).trim()
+                : "";
+          return {
+            id,
+            name: textOf(record, "name", "Name") || "Society",
+            contactEmail: textOf(record, "contactEmail", "ContactEmail") || undefined,
+            phone: textOf(record, "phone", "Phone") || undefined,
+          };
+        })
+        .filter((society) => society.id.length > 0);
+      societiesCache = { at: Date.now(), value };
+      return value;
+    } finally {
+      societiesInFlight = null;
+    }
+  })();
+
+  return societiesInFlight;
 }
 
 export async function getSocietyById(societyId: string): Promise<Society | null> {
@@ -350,6 +441,9 @@ export async function getResidentPackageDetail(
   const damage = damageFields(row);
   const packageRow = objectOf(row, "package", "Package", "data", "Data", "result", "Result") ?? row;
   const collector = objectOf(row, "authorizedCollector", "AuthorizedCollector");
+  const yourReturn = objectOf(row, "yourReturnRequest", "YourReturnRequest");
+  const returnPhotoRows = yourReturn?.photos ?? yourReturn?.Photos;
+  const mapped = toHubPackage(packageRow);
   const historyRaw =
     (row.deliveryScheduleHistory as unknown) ??
     (row.DeliveryScheduleHistory as unknown) ??
@@ -358,8 +452,40 @@ export async function getResidentPackageDetail(
     [];
   const historyRows = Array.isArray(historyRaw) ? historyRaw : [];
   return {
-    ...toHubPackage(packageRow),
+    ...mapped,
     ...damage,
+    returnStatus:
+      (yourReturn ? textOf(yourReturn, "status", "Status") : "") ||
+      mapped.returnStatus ||
+      undefined,
+    returnReason:
+      (yourReturn ? textOf(yourReturn, "reason", "Reason") : "") ||
+      mapped.returnReason ||
+      undefined,
+    returnNote:
+      (yourReturn ? textOf(yourReturn, "note", "Note") : "") ||
+      mapped.returnNote ||
+      undefined,
+    returnPhotos: Array.isArray(returnPhotoRows)
+      ? returnPhotoRows.map((photo: unknown) => {
+          const row = (photo ?? {}) as Record<string, unknown>;
+          const photoUrl = textOf(row, "photoUrl", "PhotoUrl") || undefined;
+          return {
+            id: textOf(row, "id", "Id"),
+            ...(photoUrl ? { photoUrl } : {}),
+          };
+        }).filter((photo) => Boolean(photo.id))
+      : mapped.returnPhotos,
+    residentId: mapped.residentId || residentId,
+    returnRequestedAt:
+      (yourReturn ? textOf(yourReturn, "requestedAtUtc", "RequestedAtUtc") : "") ||
+      mapped.returnRequestedAt ||
+      undefined,
+    // Prefer nested return status for lifecycle when the package envelope is stale.
+    status:
+      (yourReturn ? textOf(yourReturn, "status", "Status") : "") ||
+      mapped.status ||
+      undefined,
     deliveryScheduleHistory: historyRows.map((item) => {
       const entry = item as Record<string, unknown>;
       return {
@@ -480,13 +606,43 @@ export async function getResidentHistory(
   const rows = (await response.json()) as Array<Record<string, unknown>>;
   return rows.map((row) => {
     const method = textOf(row, "method", "Method", "methodOfDelivery", "MethodOfDelivery");
+    const deliveryStatus = textOf(row, "status", "Status") || undefined;
+    // History is completed deliveries — default lifecycle to Delivered when API omits PackageStatus.
+    // Do not use Delivery.Status (Completed) as package lifecycle or the return button stays hidden.
+    const packageStatus =
+      textOf(row, "packageStatus", "PackageStatus") ||
+      (deliveryStatus && !/^completed$/i.test(deliveryStatus) ? deliveryStatus : "Delivered");
+    const returnReason = textOf(row, "returnReason", "ReturnReason") || undefined;
+    const returnStatus =
+      textOf(row, "returnStatus", "ReturnStatus") ||
+      (/^return(requested|received|shelved)$/i.test(packageStatus) ? packageStatus : undefined);
     return {
       id: textOf(row, "id", "Id") || textOf(row, "packageId", "PackageId"),
+      packageId: textOf(row, "packageId", "PackageId") || textOf(row, "id", "Id"),
       courier: textOf(row, "courier", "Courier") || "Courier",
-      collectedAt: textOf(row, "collectedAt", "CollectedAt", "deliveredAt", "DeliveredAt"),
-      category: textOf(row, "category", "Category", "status", "Status") || "Miscellaneous",
+      collectedAt: textOf(row, "deliveredAt", "DeliveredAt", "collectedAt", "CollectedAt"),
+      category: textOf(row, "category", "Category") || "Miscellaneous",
       method,
       pkgNumber: textOf(row, "pkgNumber", "PkgNumber") || undefined,
+      deliveryStatus,
+      status: packageStatus,
+      packageStatus,
+      returnStatus,
+      returnReason,
+      returnNote: textOf(row, "returnNote", "ReturnNote") || undefined,
+      returnRequestedAt:
+        textOf(row, "returnRequestedAtUtc", "ReturnRequestedAtUtc", "returnRequestedAt", "ReturnRequestedAt") ||
+        undefined,
+      returnPhotos: (() => {
+        const ids = (row.returnPhotoIds ?? row.ReturnPhotoIds) as unknown;
+        if (!Array.isArray(ids)) return undefined;
+        return ids
+          .map((id) => ({
+            id: typeof id === "string" ? id.trim() : typeof id === "number" ? String(id) : "",
+          }))
+          .filter((photo) => Boolean(photo.id));
+      })(),
+      isDamaged: row.isDamaged === true || row.IsDamaged === true,
       trackingNumber: textOf(row, "trackingNumber", "TrackingNumber") || undefined,
       courierAwb: textOf(row, "courierAwb", "CourierAwb", "awb", "Awb") || undefined,
       methodOfDelivery: method || undefined,
@@ -624,15 +780,22 @@ export async function dispatchPackage(
   return { success: true, packageId, message };
 }
 
-/** Resident unavailable at door — return package to hub; shelf slot stays reserved. */
+/** Resident unavailable at door — return to previous intake slot or another free slot. */
 export async function reShelveAfterFailedDelivery(
   packageId: string,
-): Promise<PackageStatusUpdateResponse> {
+  shelfCode?: string | null,
+): Promise<PackageStatusUpdateResponse & { shelfCode?: string }> {
   const response = await apiFetch(
     `${API}/packages/${encodeURIComponent(packageId)}/re-shelve-failed-delivery`,
     {
       method: "POST",
-      headers: await authHeaders(),
+      headers: {
+        ...(await authHeaders()),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        shelfCode: shelfCode?.trim() || undefined,
+      }),
     },
   );
   const body = (await response.json().catch(() => ({}))) as {
@@ -640,6 +803,8 @@ export async function reShelveAfterFailedDelivery(
     Succeeded?: boolean;
     message?: string;
     Message?: string;
+    shelfCode?: string;
+    ShelfCode?: string;
   };
   const message = body.message ?? body.Message;
   const succeeded = body.succeeded === true || body.Succeeded === true;
@@ -649,7 +814,12 @@ export async function reShelveAfterFailedDelivery(
   if (!succeeded) {
     throw new Error(message ?? "Unable to return package to shelf.");
   }
-  return { success: true, packageId, message };
+  return {
+    success: true,
+    packageId,
+    message,
+    shelfCode: (body.shelfCode ?? body.ShelfCode ?? shelfCode?.trim()) || undefined,
+  };
 }
 
 export interface MarkTowerFloorArrivalResponse {

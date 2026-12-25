@@ -63,6 +63,10 @@ function sameClockWindow(aStart?: string | null, aEnd?: string | null, window?: 
   return sameInstant(aStart, window.windowStart) && sameInstant(aEnd, window.windowEnd);
 }
 
+function isSelectableWindow(window: DeliverySlotWindow): boolean {
+  return !window.isFull && !window.isDefaultWindow && !window.isPast;
+}
+
 function findBookedWindow(
   windows: DeliverySlotWindow[],
   pkg: HubPackage,
@@ -148,13 +152,11 @@ export function useDoorDeliveryBooking(options: {
     if (!day) return;
     setLoadingAvailability(true);
     setError(null);
-    getDeliverySlotAvailability(societyId, day.dateOnly)
+    getDeliverySlotAvailability(societyId, day.dateOnly, selectedPackage.id)
       .then((data) => {
         if (!mounted) return;
         setAvailability(data);
         setSelectedWindow((current) => {
-          const selectable = (window: DeliverySlotWindow) =>
-            !window.isFull && !window.isDefaultWindow;
           const bookedDate = selectedPackage.deliverySlotWindowStart
             ? toDateOnly(new Date(Date.parse(selectedPackage.deliverySlotWindowStart)))
             : null;
@@ -162,6 +164,7 @@ export function useDoorDeliveryBooking(options: {
           const booked = bookedOnThisDay
             ? findBookedWindow(data.windows, selectedPackage)
             : null;
+          // Keep highlighting an existing booking even if that window is now past/full.
           if (booked) return booked;
           if (current) {
             const match = data.windows.find(
@@ -169,9 +172,9 @@ export function useDoorDeliveryBooking(options: {
                 window.windowStart === current.windowStart &&
                 window.windowEnd === current.windowEnd,
             );
-            if (match && selectable(match)) return match;
+            if (match && isSelectableWindow(match)) return match;
           }
-          return data.windows.find(selectable) ?? null;
+          return data.windows.find(isSelectableWindow) ?? null;
         });
       })
       .catch((err: unknown) => {
@@ -212,16 +215,14 @@ export function useDoorDeliveryBooking(options: {
         windowEnd: deliveryMethod === "DoorDelivery" ? selectedWindow?.windowEnd : undefined,
         notes: deliveryMethod === "DoorDelivery" ? doorNote.trim() || undefined : undefined,
       });
-      const wasBooked =
-        selectedPackage.deliverySlotStatus === "booked" ||
-        Boolean(selectedPackage.deliverySlotLabel);
-      setSuccess(
-        deliveryMethod === "DoorDelivery"
-          ? wasBooked
-            ? `Door schedule updated to ${selectedWindow?.label}.`
-            : `Door delivery booked for ${selectedWindow?.label}.`
-          : "Counter pickup selected. Staff will keep the package at the hub.",
-      );
+      if (deliveryMethod === "DoorDelivery") {
+        setSuccess(
+          result.message?.trim() ||
+            `Door delivery saved for ${selectedWindow?.label}.`,
+        );
+      } else {
+        setSuccess("Counter pickup selected. Staff will keep the package at the hub.");
+      }
       setDoorNote("");
 
       // Update inbox cache immediately so the slot label is visible on goBack.
@@ -241,7 +242,11 @@ export function useDoorDeliveryBooking(options: {
       if (deliveryMethod === "DoorDelivery") {
         const day = dayOptions[selectedDayIndex];
         if (day) {
-          const refreshed = await getDeliverySlotAvailability(societyId, day.dateOnly);
+          const refreshed = await getDeliverySlotAvailability(
+            societyId,
+            day.dateOnly,
+            selectedPackage.id,
+          );
           setAvailability(refreshed);
         }
       }
@@ -254,12 +259,24 @@ export function useDoorDeliveryBooking(options: {
     }
   }
 
+  const remainingRescheduleAttempts = availability?.remainingRescheduleAttempts;
+  const maxRescheduleAttempts = availability?.maxRescheduleAttempts ?? 3;
+  const rescheduleLimitReached =
+    deliveryMethod === "DoorDelivery" &&
+    remainingRescheduleAttempts != null &&
+    remainingRescheduleAttempts <= 0 &&
+    !sameClockWindow(
+      selectedPackage.deliverySlotWindowStart,
+      selectedPackage.deliverySlotWindowEnd,
+      selectedWindow ?? undefined,
+    );
+
   const canSubmit =
     deliveryMethod === "CounterPickup" ||
     (deliveryMethod === "DoorDelivery" &&
       Boolean(selectedWindow) &&
-      !selectedWindow?.isFull &&
-      !selectedWindow?.isDefaultWindow);
+      isSelectableWindow(selectedWindow!) &&
+      !rescheduleLimitReached);
 
   return {
     selectedPackage,
@@ -278,6 +295,9 @@ export function useDoorDeliveryBooking(options: {
     error,
     success,
     canSubmit,
+    remainingRescheduleAttempts,
+    maxRescheduleAttempts,
+    rescheduleLimitReached,
     submitBooking,
   };
 }

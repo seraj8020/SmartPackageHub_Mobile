@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import type { HubPackage } from "@/shared/services/packageApi";
 import {
-  arrivalPhotoRequestHeaders,
-  residentArrivalPhotoProxyUrl,
-  type HubPackage,
-} from "@/shared/services/packageApi";
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  residentArrivalThumbUrl,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
-import {
-  shelfCollectLabel,
-  shelfLocationDetail,
-} from "@/features/package-inbox/utils/shelfLocationLabel";
+import { getPackageOverdueInfo } from "@/features/package-inbox/utils/residentPackageStatus";
 
 type Props = {
   pkg: HubPackage;
@@ -47,43 +45,29 @@ function preferenceChip(pkg: HubPackage): { text: string; styleKey: "violet" | "
 }
 
 export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders, onPress }: Props) {
+  const overdueInfo = getPackageOverdueInfo(pkg);
   const pref = preferenceChip(pkg);
-  const collect = shelfCollectLabel(pkg);
-  const shelfDetail = shelfLocationDetail(pkg);
-  const [photoUrl, setPhotoUrl] = useState<string | undefined>();
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(sharedHeaders);
+  // Derive URL on render so Image can mount in the same frame as package text.
+  const photoUrl = residentArrivalThumbUrl(pkg, residentId);
+  const syncHeaders = sharedHeaders ?? getArrivalPhotoHeadersSync();
+  const [localHeaders, setLocalHeaders] = useState<Record<string, string> | undefined>();
   const [photoFailed, setPhotoFailed] = useState(false);
+  const photoHeaders = syncHeaders ?? localHeaders;
 
   useEffect(() => {
-    let active = true;
     setPhotoFailed(false);
-    // Only fetch when we know a photo exists — avoids N×404s that slowed the inbox.
-    const url =
-      pkg.arrivalPhotoUrl ||
-      (pkg.hasArrivalPhoto && residentId && pkg.id
-        ? residentArrivalPhotoProxyUrl(residentId, pkg.id)
-        : undefined);
-    if (!url) {
-      setPhotoUrl(undefined);
-      setPhotoHeaders(undefined);
-      return;
-    }
-    // Prefer list-level headers; fall back once if parent has not resolved yet.
-    if (sharedHeaders) {
-      setPhotoUrl(url);
-      setPhotoHeaders(sharedHeaders);
-      return;
-    }
-    void (async () => {
-      const headers = await arrivalPhotoRequestHeaders(url);
-      if (!active) return;
-      setPhotoUrl(url);
-      setPhotoHeaders(headers);
-    })();
+  }, [pkg.id, pkg.arrivalPhotoUrl, pkg.hasArrivalPhoto, residentId]);
+
+  useEffect(() => {
+    if (!photoUrl || photoHeaders) return;
+    let active = true;
+    void ensureArrivalPhotoHeaders().then((headers) => {
+      if (active) setLocalHeaders(headers);
+    });
     return () => {
       active = false;
     };
-  }, [pkg.arrivalPhotoUrl, pkg.hasArrivalPhoto, pkg.id, residentId, sharedHeaders]);
+  }, [photoUrl, photoHeaders]);
 
   const tracking =
     (pkg.courierAwb?.trim() || pkg.tracking?.trim() || pkg.trackingNumber?.trim() || "").trim();
@@ -100,7 +84,7 @@ export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders,
   return (
     <Pressable style={styles.card} onPress={onPress}>
       <View style={styles.thumbWrap}>
-        {photoUrl && !photoFailed ? (
+        {photoUrl && photoHeaders && !photoFailed ? (
           <Image
             source={{ uri: photoUrl, headers: photoHeaders }}
             style={styles.thumb}
@@ -109,7 +93,11 @@ export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders,
           />
         ) : (
           <View style={[styles.thumb, styles.thumbPlaceholder]}>
-            <Ionicons name="cube-outline" size={28} color="#9CA3AF" />
+            <Ionicons
+              name={pkg.hasArrivalPhoto ? "image-outline" : "cube-outline"}
+              size={28}
+              color="#9CA3AF"
+            />
           </View>
         )}
       </View>
@@ -140,14 +128,12 @@ export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders,
           </Text>
         ) : null}
 
-        {collect ? (
-          <View style={styles.shelfBlock}>
-            <Text style={styles.shelfCollect}>{collect}</Text>
-            {shelfDetail ? <Text style={styles.shelfDetail}>{shelfDetail}</Text> : null}
-          </View>
-        ) : null}
-
         <View style={styles.chips}>
+          {overdueInfo.isOverdue ? (
+            <Text style={styles.overdueChip}>
+              Overdue · {overdueInfo.overdueDays > 0 ? `${overdueInfo.overdueDays}d` : `${overdueInfo.heldHours}h`}
+            </Text>
+          ) : null}
           {(pkg.status ?? "Shelved") === "Dispatched" ? (
             <Text style={styles.dispatchedChip}>Out for delivery</Text>
           ) : (
@@ -191,10 +177,10 @@ const styles = StyleSheet.create({
   card: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surface,
+    backgroundColor: colors.packageCard,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.05)",
+    borderColor: colors.packageCardBorder,
     padding: 10,
     marginBottom: 8,
     gap: 10,
@@ -218,9 +204,6 @@ const styles = StyleSheet.create({
   receivedAt: { fontSize: 10, color: "#9CA3AF", fontWeight: "600" },
   title: { marginTop: 2, fontSize: 14, fontWeight: "800", color: colors.text },
   meta: { marginTop: 2, fontSize: 11, color: "#6B7280" },
-  shelfBlock: { marginTop: 4 },
-  shelfCollect: { fontSize: 11, fontWeight: "700", color: "#374151" },
-  shelfDetail: { marginTop: 1, fontSize: 10, color: "#9CA3AF" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 6 },
   shelvedChip: {
     fontSize: 10,
@@ -237,6 +220,18 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     color: "#B45309",
     backgroundColor: "#FEF3C7",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  overdueChip: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#BE123C",
+    backgroundColor: "#FFE4E6",
+    borderColor: "#FECDD3",
+    borderWidth: 1,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,

@@ -7,6 +7,7 @@ import { StaffScanScreen } from "@/features/package-intake/screens/StaffScanScre
 import { RunnerRouteScreen } from "@/features/package-handover/screens/RunnerRouteScreen";
 import { ShelfInventoryScreen } from "@/features/shelf-management/screens/ShelfInventoryScreen";
 import { StaffDoneScreen, StaffHandoverScreen } from "@/features/package-handover/screens/HandoverScreens";
+import { StaffReturnsScreen } from "@/features/package-returns/screens/StaffReturnsScreen";
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { getStaffSession } from "@/features/authentication/services/sessionStorage";
@@ -77,6 +78,11 @@ export function StaffStackNavigator() {
         name="Shelf"
         component={StaffShelvedPackagesScreen}
         options={{ ...detailScreenOptions, title: "On shelf" }}
+      />
+      <Stack.Screen
+        name="Returns"
+        component={StaffReturnsScreen}
+        options={{ ...detailScreenOptions, title: "Returns", headerShown: false }}
       />
       <Stack.Screen name="Map" component={ShelfInventoryScreen} options={{ ...detailScreenOptions, title: "Shelf map" }} />
       <Stack.Screen name="Route" options={{ ...detailScreenOptions, title: "Out for delivery" }}>

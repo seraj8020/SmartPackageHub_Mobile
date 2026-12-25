@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Image, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import type { HubPackage } from "@/shared/services/packageApi";
 import {
-  arrivalPhotoRequestHeaders,
-  staffArrivalPhotoProxyUrl,
-  type HubPackage,
-} from "@/shared/services/packageApi";
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  staffArrivalThumbUrl,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
 
 type Props = {
   pkg: Pick<HubPackage, "id" | "hasArrivalPhoto" | "arrivalPhotoUrl">;
@@ -16,42 +17,33 @@ type Props = {
 
 /** Gated thumbnail — only requests image bytes when hasArrivalPhoto is true. */
 export function ArrivalPhotoThumb({ pkg, size = 64, photoHeaders: sharedHeaders }: Props) {
-  const [photoUrl, setPhotoUrl] = useState<string | undefined>();
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(sharedHeaders);
+  const photoUrl = staffArrivalThumbUrl(pkg);
+  const syncHeaders = sharedHeaders ?? getArrivalPhotoHeadersSync();
+  const [localHeaders, setLocalHeaders] = useState<Record<string, string> | undefined>();
   const [photoFailed, setPhotoFailed] = useState(false);
+  const photoHeaders = syncHeaders ?? localHeaders;
 
   useEffect(() => {
-    let active = true;
     setPhotoFailed(false);
-    const url =
-      pkg.arrivalPhotoUrl ||
-      (pkg.hasArrivalPhoto && pkg.id ? staffArrivalPhotoProxyUrl(pkg.id) : undefined);
-    if (!url) {
-      setPhotoUrl(undefined);
-      setPhotoHeaders(undefined);
-      return;
-    }
-    if (sharedHeaders) {
-      setPhotoUrl(url);
-      setPhotoHeaders(sharedHeaders);
-      return;
-    }
-    void (async () => {
-      const headers = await arrivalPhotoRequestHeaders(url);
-      if (!active) return;
-      setPhotoUrl(url);
-      setPhotoHeaders(headers);
-    })();
+  }, [pkg.id, pkg.arrivalPhotoUrl, pkg.hasArrivalPhoto]);
+
+  useEffect(() => {
+    if (!photoUrl || photoHeaders) return;
+    let active = true;
+    void ensureArrivalPhotoHeaders().then((headers) => {
+      if (active) setLocalHeaders(headers);
+    });
     return () => {
       active = false;
     };
-  }, [pkg.arrivalPhotoUrl, pkg.hasArrivalPhoto, pkg.id, sharedHeaders]);
+  }, [photoUrl, photoHeaders]);
 
   const box = { width: size, height: size, borderRadius: Math.max(8, Math.round(size * 0.14)) };
+  const showImage = Boolean(photoUrl && photoHeaders && !photoFailed);
 
   return (
     <View style={box}>
-      {photoUrl && !photoFailed ? (
+      {showImage ? (
         <Image
           source={{ uri: photoUrl, headers: photoHeaders }}
           style={[styles.thumb, box]}

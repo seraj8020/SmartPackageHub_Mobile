@@ -7,4 +7,7 @@ export const colors = {
   textMuted: "#6B7280",
   border: "rgba(28, 61, 90, 0.15)",
   danger: "#B91C1C",
+  /** Pale mint → seafoam wash (package list cards). */
+  packageCard: "#E3F6ED",
+  packageCardBorder: "#A8D9C4",
 };

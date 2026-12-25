@@ -16,13 +16,17 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "ex
 import { Ionicons } from "@expo/vector-icons";
 import { colors } from "@/shared/theme/colors";
 import {
-  arrivalPhotoRequestHeaders,
+  ensureArrivalPhotoHeaders,
+  getArrivalPhotoHeadersSync,
+  staffArrivalThumbUrl,
+  warmArrivalThumbs,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import {
   getSocietyDeliveredPackages,
   getSocietyDispatchedPackages,
   generatePackagePickupOtp,
   markPackageDelivered,
   reShelveAfterFailedDelivery,
-  staffArrivalPhotoProxyUrl,
   type DeliveryMethod,
   type HubPackage,
 } from "@/shared/services/packageApi";
@@ -45,10 +49,19 @@ import {
   strokesToSvgBase64,
 } from "@/features/package-handover/components/SignaturePad";
 import { isStaffOutForDelivery } from "@/features/package-handover/utils/staffPackageCounts";
+import { ShelfAssignmentForm } from "@/features/package-intake/components/ShelfAssignmentForm";
+import { useShelfPicker } from "@/features/shelf-management/hooks/useShelfPicker";
+import { rowFromShelfCode } from "@/features/shelf-management/utils/shelfCapacity";
 import { getVacationHold } from "@/features/vacation-hold/services/vacationHoldApi";
 import { isHoldCoveringToday } from "@/features/vacation-hold/utils/vacationHoldDates";
 
 const CARD = { backgroundColor: "#fff", borderRadius: 16, borderWidth: 1, borderColor: "rgba(0,0,0,0.06)" } as const;
+const PACKAGE_CARD = {
+  backgroundColor: colors.packageCard,
+  borderRadius: 16,
+  borderWidth: 1,
+  borderColor: colors.packageCardBorder,
+} as const;
 
 export function StaffHandoverScreen({ societyId }: { societyId: string }) {
   const [packages, setPackages] = useState<HubPackage[]>([]);
@@ -59,7 +72,9 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
   const [query, setQuery] = useState("");
   const [reload, setReload] = useState(0);
   const [vacationStatuses, setVacationStatuses] = useState<Record<string, "active" | "clear" | "unknown">>({});
-  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>();
+  const [photoHeaders, setPhotoHeaders] = useState<Record<string, string> | undefined>(
+    () => getArrivalPhotoHeadersSync(),
+  );
   const processedRefreshRef = useRef(0);
 
   useEffect(
@@ -68,10 +83,33 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
   );
 
   useEffect(() => {
-    void arrivalPhotoRequestHeaders(staffArrivalPhotoProxyUrl("preload"))
-      .then(setPhotoHeaders)
-      .catch(() => undefined);
+    let active = true;
+    void ensureArrivalPhotoHeaders().then((headers) => {
+      if (active && headers) setPhotoHeaders(headers);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const handoverPhotoKey = packages
+    .filter((pkg) => pkg.hasArrivalPhoto)
+    .map((pkg) => pkg.id)
+    .join(",");
+
+  useEffect(() => {
+    if (!handoverPhotoKey) return;
+    let active = true;
+    void warmArrivalThumbs(packages.map(staffArrivalThumbUrl), {
+      maxWaitMs: photoHeaders ? 150 : 400,
+    }).then((headers) => {
+      if (active && headers) setPhotoHeaders(headers);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional keying by photo set
+  }, [handoverPhotoKey]);
 
   const loadVacationStatuses = useCallback(async (rows: HubPackage[]) => {
     const residentIds = [...new Set(rows.map((pkg) => pkg.residentId).filter((id): id is string => Boolean(id)))];
@@ -89,8 +127,9 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
         const hold = await getVacationHold(residentId);
         return [residentId, isHoldCoveringToday(hold) ? "active" : "clear"] as const;
       } catch {
-        // Do not allow the handover action when the hold status cannot be verified.
-        return [residentId, "unknown"] as const;
+        // Fail open for the list UI — the deliver API still enforces vacation hold.
+        // Blocking on "unknown" left dispatched packages untappable when the hold endpoint erred.
+        return [residentId, "clear"] as const;
       }
     }));
     setVacationStatuses(Object.fromEntries(results));
@@ -111,6 +150,8 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
           pkg.recipientName,
           pkg.tracking,
           pkg.trackingNumber,
+          pkg.courierAwb,
+          pkg.pkgNumber,
           pkg.flat,
           pkg.flatNumber,
         ]
@@ -184,6 +225,7 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
 
   return selected ? (
     <HandoverForm
+      societyId={societyId}
       pkg={selected}
       onBack={() => setSelected(null)}
       onDelivered={refreshAfterDelivery}
@@ -251,7 +293,7 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
                   ? `${pkg.recipientName || "Resident"} is on vacation hold`
                   : undefined
               }
-              style={({ pressed }) => [CARD, styles.packageCard, disabled && styles.packageBlocked, pressed && !disabled && styles.pressed]}
+              style={({ pressed }) => [PACKAGE_CARD, styles.packageCard, disabled && styles.packageBlocked, pressed && !disabled && styles.pressed]}
             >
               <ArrivalPhotoThumb pkg={pkg} size={56} photoHeaders={photoHeaders} />
               <View style={styles.packageInfo}>
@@ -290,7 +332,17 @@ export function StaffHandoverScreen({ societyId }: { societyId: string }) {
   );
 }
 
-function HandoverForm({ pkg, onBack, onDelivered }: { pkg: HubPackage; onBack: () => void; onDelivered: (packageId: string) => void }) {
+function HandoverForm({
+  societyId,
+  pkg,
+  onBack,
+  onDelivered,
+}: {
+  societyId: string;
+  pkg: HubPackage;
+  onBack: () => void;
+  onDelivered: (packageId: string) => void;
+}) {
   const [otp, setOtp] = useState("");
   const [generatedOtp, setGeneratedOtp] = useState("");
   const [otpNotice, setOtpNotice] = useState("");
@@ -301,6 +353,13 @@ function HandoverForm({ pkg, onBack, onDelivered }: { pkg: HubPackage; onBack: (
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showReshelvePicker, setShowReshelvePicker] = useState(false);
+  const [reshelveShelfCode, setReshelveShelfCode] = useState(pkg.shelfCode?.trim() || "");
+  const [reshelveShelfRow, setReshelveShelfRow] = useState(
+    rowFromShelfCode(pkg.shelfCode?.trim() || "A"),
+  );
+  const shelfPicker = useShelfPicker(societyId, "intake");
+  const availableReshelveShelves = shelfPicker.visible.filter((option) => !option.isFull);
   const [cameraMode, setCameraMode] = useState<"off" | "qr" | "photo">("off");
   const [permission, requestPermission] = useCameraPermissions();
   const [signedByName, setSignedByName] = useState(
@@ -413,22 +472,55 @@ function HandoverForm({ pkg, onBack, onDelivered }: { pkg: HubPackage; onBack: (
       onDelivered(pkg.id);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unable to verify OTP and deliver package.";
-      setError(/invalid|expired|otp|token|code/i.test(message) ? "Invalid or expired code. The package remains in the handover list." : message);
+      // Keep the server message — remapping every "code"/"otp" string hid real failures (e.g. evidence).
+      setError(
+        /invalid,\s*expired,\s*or already-used otp/i.test(message)
+          ? "Invalid or expired code. Generate a new pickup OTP, enter that 6-digit code, then try again."
+          : message,
+      );
     } finally {
       otpActionRef.current = null;
       setBusy(false);
     }
   }
 
+  useEffect(() => {
+    if (!showReshelvePicker || shelfPicker.loading) return;
+    shelfPicker.preferTower(pkg.tower);
+    shelfPicker.preferStorage(Boolean(pkg.isColdStorage));
+    const preferred = pkg.shelfCode?.trim() || "";
+    const preferredOpen = availableReshelveShelves.find(
+      (option) => option.code.toLowerCase() === preferred.toLowerCase(),
+    );
+    const next = preferredOpen ?? availableReshelveShelves[0];
+    setReshelveShelfCode(next?.code ?? "");
+    setReshelveShelfRow(next?.row ?? shelfPicker.rows[0] ?? rowFromShelfCode(preferred || "A"));
+    // Intentionally depend on picker load + open state, not the whole picker object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefer* are stable enough for this screen
+  }, [showReshelvePicker, shelfPicker.loading, shelfPicker.visible, pkg.id, pkg.shelfCode, pkg.tower, pkg.isColdStorage]);
+
   async function returnToShelf() {
     if (otpActionRef.current) return;
+    if (!showReshelvePicker) {
+      setShowReshelvePicker(true);
+      setError(null);
+      return;
+    }
+    if (!availableReshelveShelves.some((option) => option.code === reshelveShelfCode)) {
+      setError("Select an available intake shelf. Previous slot may already be taken.");
+      return;
+    }
     otpActionRef.current = "generate";
     setBusy(true);
     setError(null);
     try {
-      const result = await reShelveAfterFailedDelivery(pkg.id);
+      const result = await reShelveAfterFailedDelivery(pkg.id, reshelveShelfCode);
+      shelfPicker.markAssigned(reshelveShelfCode);
       onDelivered(pkg.id);
-      setOtpNotice(result.message ?? `Returned to hub slot ${pkg.shelfCode ?? ""}.`.trim());
+      setOtpNotice(
+        result.message ??
+          `Returned to hub slot ${result.shelfCode || reshelveShelfCode}.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to return package to shelf.");
     } finally {
@@ -448,10 +540,12 @@ function HandoverForm({ pkg, onBack, onDelivered }: { pkg: HubPackage; onBack: (
     <View style={styles.root}>
       <ScreenHeader title="Handover" subtitle={subtitle || "Ready for resident pickup"} backLabel="← All packages" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-        <View style={[CARD, styles.packageSummary]}>
+        <View style={[PACKAGE_CARD, styles.packageSummary]}>
           <Text style={styles.summaryTracking} numberOfLines={1}>{pkg.tracking || pkg.id}</Text>
           <Text style={styles.summaryMeta}>{pkg.courier}{pkg.weight ? ` · ${pkg.weight}` : ""}</Text>
-          {pkg.shelfCode ? <Text style={styles.slotBadge}>Hub slot {pkg.shelfCode} (reserved)</Text> : null}
+          {pkg.shelfCode ? (
+            <Text style={styles.slotBadge}>Last hub slot {pkg.shelfCode} (may be reused while out)</Text>
+          ) : null}
         </View>
 
         <View style={styles.scannerCard}>
@@ -640,14 +734,61 @@ function HandoverForm({ pkg, onBack, onDelivered }: { pkg: HubPackage; onBack: (
         {otpNotice && !generatedOtp ? (
           <View style={styles.reshelveNotice}><Text style={styles.reshelveNoticeText}>{otpNotice}</Text></View>
         ) : null}
+        {showReshelvePicker ? (
+          <View style={styles.reshelvePicker}>
+            <Text style={styles.reshelvePickerTitle}>
+              Return to hub shelf
+            </Text>
+            <Text style={styles.reshelvePickerHint}>
+              Keep the previous slot if free, or pick another rack/tier when it was taken while out for delivery.
+            </Text>
+            {shelfPicker.loading ? (
+              <ActivityIndicator color={colors.primary} style={{ marginTop: 12 }} />
+            ) : shelfPicker.error ? (
+              <View style={{ marginTop: 10 }}>
+                <Text style={styles.handoverError}>{shelfPicker.error}</Text>
+                <Pressable onPress={shelfPicker.reload}>
+                  <Text style={styles.reshelveRetry}>Retry</Text>
+                </Pressable>
+              </View>
+            ) : availableReshelveShelves.length === 0 ? (
+              <Text style={styles.reshelvePickerHint}>
+                No free intake shelves available. Free a slot or ask admin to add shelves.
+              </Text>
+            ) : (
+              <ShelfAssignmentForm
+                title=""
+                shelf={reshelveShelfCode}
+                row={reshelveShelfRow}
+                suggested={pkg.shelfCode?.trim() || ""}
+                storageFilter={shelfPicker.storageFilter}
+                rows={shelfPicker.rows}
+                options={shelfPicker.visible}
+                loading={false}
+                loadError={null}
+                onStorageFilterChange={shelfPicker.setStorageFilter}
+                onRowChange={setReshelveShelfRow}
+                onShelfChange={(code) => {
+                  setReshelveShelfCode(code);
+                  setError(null);
+                }}
+                onRetryLoad={shelfPicker.reload}
+              />
+            )}
+          </View>
+        ) : null}
         <Pressable
           style={({ pressed }) => [styles.reshelveButton, (busy || generatingOtp || pressed) && styles.verifyPressed]}
           onPress={() => void returnToShelf()}
-          disabled={busy || generatingOtp}
+          disabled={busy || generatingOtp || (showReshelvePicker && (!reshelveShelfCode || shelfPicker.loading))}
           accessibilityRole="button"
           accessibilityLabel="Resident not available, return package to hub shelf"
         >
-          <Text style={styles.reshelveText}>Resident not available — return to shelf</Text>
+          <Text style={styles.reshelveText}>
+            {showReshelvePicker
+              ? `Confirm return to ${reshelveShelfCode || "shelf"}`
+              : "Resident not available — return to shelf"}
+          </Text>
         </Pressable>
         <Pressable style={({ pressed }) => [styles.verifyButton, (busy || generatingOtp || pressed) && styles.verifyPressed]} onPress={() => void submit()} disabled={busy || generatingOtp}>
           {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.verifyText}>Save & deliver</Text>}
@@ -728,7 +869,7 @@ export function StaffDoneScreen({ societyId }: { societyId: string }) {
         ) : packages.length === 0 ? (
           <EmptyState icon="cube-outline" title="No delivered packages" body="Packages marked delivered will appear here." />
         ) : packages.map((pkg) => (
-          <View key={pkg.id} style={[CARD, styles.deliveredCard]}>
+          <View key={pkg.id} style={[PACKAGE_CARD, styles.deliveredCard]}>
             <View style={styles.deliveredHeader}>
               <RecipientInitialsAvatar name={pkg.recipientName} />
               <View style={styles.packageInfo}>
@@ -831,6 +972,31 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "700",
   },
+  reshelvePicker: {
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    backgroundColor: "#FFFBEB",
+  },
+  reshelvePickerTitle: {
+    color: "#92400E",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  reshelvePickerHint: {
+    marginTop: 6,
+    color: "#A16207",
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  reshelveRetry: {
+    marginTop: 8,
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: "800",
+  },
   reshelveButton: {
     minHeight: 44,
     borderRadius: 12,
@@ -925,7 +1091,7 @@ const styles = StyleSheet.create({
   photoPreviewWrap: { marginBottom: 4 },
   photoPreview: { width: "100%", height: 140, borderRadius: 10, backgroundColor: "#E5E7EB" },
   photoActions: { flexDirection: "row", gap: 8 },
-  deliveredCard: { borderColor: "#6EE7B7", padding: 12, borderRadius: 13, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 2, elevation: 1 },
+  deliveredCard: { padding: 12, borderRadius: 13, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 2, elevation: 1 },
   deliveredHeader: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
   initialsAvatar: {
     backgroundColor: "#3B82F6",

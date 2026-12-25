@@ -12,21 +12,27 @@ import {
 import {
   clearStaffPackagesCache,
   getCachedStaffPackages,
+  isStaffPackagesCacheFresh,
   setCachedStaffPackages,
   subscribeToStaffPackages,
 } from "@/features/package-inbox/services/staffPackageCache";
 import { invalidateDispatchedPackagesCache } from "@/features/package-handover/services/handoverPackageCache";
+import { getSocietyPackageReturns } from "@/features/package-returns/services/packageReturnApi";
 import {
   isRunnerRouteEligible,
+  isStaffOnShelf,
   isStaffOutForDelivery,
 } from "@/features/package-handover/utils/staffPackageCounts";
 import {
+  clearSocietiesCache,
   getSocieties,
   getSocietyDeliveredPackages,
   getSocietyDispatchedPackages,
   getSocietyPackages,
   type HubPackage,
 } from "@/shared/services/packageApi";
+import { clearArrivalPhotoHeadersCache } from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import { clearShelfInventoryCache } from "@/features/shelf-management/services/shelfInventoryApi";
 import { tokenStorage } from "@/shared/services/tokenStorage";
 import { HubHomeLayout, HubTile, HubTileRow } from "@/shared/ui/hub/HubHomeLayout";
 import { hubColors } from "@/shared/ui/hub/hubTheme";
@@ -56,6 +62,8 @@ export function StaffHomeScreen() {
   const [routeEligibleCount, setRouteEligibleCount] = useState(0);
   const [dispatchedCount, setDispatchedCount] = useState(0);
   const [deliveredTodayCount, setDeliveredTodayCount] = useState(0);
+  const [returnShelvedCount, setReturnShelvedCount] = useState(0);
+  const [openReturnsCount, setOpenReturnsCount] = useState(0);
 
   const societyId = session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
 
@@ -106,14 +114,53 @@ export function StaffHomeScreen() {
       if (cached) applyCounts(cached);
       const unsubscribe = subscribeToStaffPackages(societyId, applyCounts);
       let active = true;
+
+      const applyDeliveredAndReturns = (
+        deliveredRows: HubPackage[],
+        returnRows: Awaited<ReturnType<typeof getSocietyPackageReturns>>,
+      ) => {
+        setDeliveredTodayCount(deliveredRows.filter((pkg) => isDeliveredToday(pkg)).length);
+        // Returns tile = still need receive / shelf assign (not yet on shelf).
+        setOpenReturnsCount(
+          returnRows.filter((item) => {
+            const status = (item.status ?? "").trim().toLowerCase();
+            return status === "returnrequested" || status === "returnreceived";
+          }).length,
+        );
+        // Fallback when society /packages omits ReturnShelved (older API).
+        setReturnShelvedCount(
+          returnRows.filter((item) => {
+            const status = (item.status ?? "").trim().toLowerCase();
+            return status === "returnshelved" || Boolean(item.shelfCode?.trim());
+          }).length,
+        );
+      };
+
+      // Fresh package cache: skip heavy society package/dispatched refetch; still refresh tile extras.
+      if (cached && isStaffPackagesCacheFresh(societyId)) {
+        void Promise.all([
+          getSocietyDeliveredPackages(societyId).catch(() => [] as HubPackage[]),
+          getSocietyPackageReturns(societyId).catch(() => []),
+        ])
+          .then(([deliveredRows, returnRows]) => {
+            if (active) applyDeliveredAndReturns(deliveredRows, returnRows);
+          })
+          .catch(() => undefined);
+        return () => {
+          active = false;
+          unsubscribe();
+        };
+      }
+
       // Society /packages used to omit Dispatched — still merge dedicated dispatched
       // + delivered endpoints so home tiles stay correct even before API deploy.
       void Promise.all([
         getSocietyPackages(societyId),
         getSocietyDispatchedPackages(societyId).catch(() => [] as HubPackage[]),
         getSocietyDeliveredPackages(societyId).catch(() => [] as HubPackage[]),
+        getSocietyPackageReturns(societyId).catch(() => []),
       ])
-        .then(([activeRows, dispatchedRows, deliveredRows]) => {
+        .then(([activeRows, dispatchedRows, deliveredRows, returnRows]) => {
           if (!active) return;
           const byId = new Map<string, HubPackage>();
           for (const row of activeRows) byId.set(row.id, row);
@@ -123,18 +170,26 @@ export function StaffHomeScreen() {
           const merged = [...byId.values()];
           setCachedStaffPackages(societyId, merged);
           applyCounts(merged);
-          setDeliveredTodayCount(deliveredRows.filter((pkg) => isDeliveredToday(pkg)).length);
+          applyDeliveredAndReturns(deliveredRows, returnRows);
         })
         .catch(() => undefined);
       return () => {
         active = false;
         unsubscribe();
       };
-    }, [societyId]),
+    }, [session?.userId, societyId]),
   );
 
   const receivedCount = useMemo(() => countByStatus(packages, "Received"), [packages]);
-  const shelvedCount = useMemo(() => countByStatus(packages, "Shelved"), [packages]);
+  // Intake Shelved + return ReturnShelved (package list), plus any return-API
+  // shelved rows still missing from an older /packages response.
+  const shelvedCount = useMemo(() => {
+    const fromPackages = packages.filter(isStaffOnShelf);
+    const returnShelvedInPackages = fromPackages.filter(
+      (pkg) => (pkg.status ?? "").trim().toLowerCase() === "returnshelved",
+    ).length;
+    return fromPackages.length + Math.max(0, returnShelvedCount - returnShelvedInPackages);
+  }, [packages, returnShelvedCount]);
 
   async function signOut() {
     for (const id of new Set(session?.societyIds ?? [societyId])) {
@@ -143,6 +198,9 @@ export function StaffHomeScreen() {
         invalidateDispatchedPackagesCache(id);
       }
     }
+    clearSocietiesCache();
+    clearShelfInventoryCache();
+    clearArrivalPhotoHeadersCache();
     await clearStaffSession();
     await tokenStorage.removeToken();
     resetToRoot(navigation, "Launch");
@@ -169,7 +227,6 @@ export function StaffHomeScreen() {
         />
         <HubTile
           title="On shelf"
-          subtitle="Ready for door"
           icon="cube-outline"
           count={shelvedCount}
           onPress={() => navigation.navigate("Shelf")}
@@ -193,13 +250,22 @@ export function StaffHomeScreen() {
         />
       </HubTileRow>
 
-      <HubTile
-        wide
-        title="Shelf map"
-        subtitle="Find bay · tower · flat"
-        icon="grid-outline"
-        onPress={() => navigation.navigate("Map")}
-      />
+      <HubTileRow>
+        <HubTile
+          title="Returns"
+          subtitle="Receive · return shelf"
+          icon="return-down-back-outline"
+          count={openReturnsCount}
+          hasNotification={openReturnsCount > 0}
+          onPress={() => navigation.navigate("Returns")}
+        />
+        <HubTile
+          title="Shelf map"
+          subtitle="Find bay · tower"
+          icon="grid-outline"
+          onPress={() => navigation.navigate("Map")}
+        />
+      </HubTileRow>
 
       <HubTile
         wide

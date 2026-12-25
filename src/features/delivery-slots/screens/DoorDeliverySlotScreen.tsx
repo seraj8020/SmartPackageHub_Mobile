@@ -118,6 +118,9 @@ function DoorDeliverySlotBody({
     error,
     success,
     canSubmit,
+    remainingRescheduleAttempts,
+    maxRescheduleAttempts,
+    rescheduleLimitReached,
     submitBooking,
   } = useDoorDeliveryBooking({ pkg, residentId, societyId });
 
@@ -173,6 +176,28 @@ function DoorDeliverySlotBody({
 
         {deliveryMethod === "DoorDelivery" ? (
           <>
+            {remainingRescheduleAttempts != null ? (
+              <View
+                style={[
+                  styles.attemptsBox,
+                  rescheduleLimitReached && styles.attemptsBoxExhausted,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.attemptsText,
+                    rescheduleLimitReached && styles.attemptsTextExhausted,
+                  ]}
+                >
+                  {rescheduleLimitReached
+                    ? `You've used all ${maxRescheduleAttempts} schedule changes for this package. You can still switch to counter pickup.`
+                    : remainingRescheduleAttempts === 1
+                      ? `1 reschedule attempt left (of ${maxRescheduleAttempts}).`
+                      : `${remainingRescheduleAttempts} reschedule attempts left (of ${maxRescheduleAttempts}).`}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.dayRow}>
               {dayOptions.map((day, index) => {
                 const active = index === selectedDayIndex;
@@ -198,8 +223,11 @@ function DoorDeliverySlotBody({
                   const selected =
                     selectedWindow?.windowStart === window.windowStart &&
                     selectedWindow?.windowEnd === window.windowEnd;
-                  const blocked = window.isFull || Boolean(window.isDefaultWindow);
-                  // Keep the package's current booking tappable/highlighted even if default/full.
+                  const blocked =
+                    window.isFull ||
+                    Boolean(window.isDefaultWindow) ||
+                    Boolean(window.isPast);
+                  // Keep the package's current booking tappable/highlighted even if default/full/past.
                   const disabled = blocked && !selected;
                   return (
                     <Pressable
@@ -230,11 +258,13 @@ function DoorDeliverySlotBody({
                       >
                         {selected
                           ? "Selected"
-                          : window.isDefaultWindow
-                            ? "Default"
-                            : window.isFull
-                              ? "Full"
-                              : `${window.remaining} left`}
+                          : window.isPast
+                            ? "Unavailable"
+                            : window.isDefaultWindow
+                              ? "Default"
+                              : window.isFull
+                                ? "Full"
+                                : `${window.remaining} left`}
                       </Text>
                     </Pressable>
                   );
@@ -388,6 +418,20 @@ const styles = StyleSheet.create({
   },
   dayTabText: { fontSize: 11, fontWeight: "700", color: colors.textMuted },
   dayTabTextActive: { color: "#fff" },
+  attemptsBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    backgroundColor: "#EFF6FF",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  attemptsBoxExhausted: {
+    borderColor: "#FECACA",
+    backgroundColor: "#FEF2F2",
+  },
+  attemptsText: { fontSize: 12, lineHeight: 17, fontWeight: "600", color: "#1D4ED8" },
+  attemptsTextExhausted: { color: "#B91C1C" },
   windowList: { gap: 8 },
   muted: { color: colors.textMuted, fontSize: 13, paddingVertical: 8 },
   windowRow: {

@@ -47,6 +47,15 @@ function mapTicket(row: Record<string, unknown>): SupportTicket {
     status: textOf(row, "status", "Status") || "Open",
     supportEmail: textOf(row, "supportEmail", "SupportEmail") || undefined,
     requestedAtUtc: textOf(row, "requestedAtUtc", "RequestedAtUtc"),
+    priority: textOf(row, "priority", "Priority") || undefined,
+    slaKind: textOf(row, "slaKind", "SlaKind") || undefined,
+    firstResponseDueAtUtc: textOf(row, "firstResponseDueAtUtc", "FirstResponseDueAtUtc") || undefined,
+    resolutionDueAtUtc: textOf(row, "resolutionDueAtUtc", "ResolutionDueAtUtc") || undefined,
+    firstResponseTarget: textOf(row, "firstResponseTarget", "FirstResponseTarget") || undefined,
+    resolutionTarget: textOf(row, "resolutionTarget", "ResolutionTarget") || undefined,
+    firstResponseSla: textOf(row, "firstResponseSla", "FirstResponseSla") || undefined,
+    resolutionSla: textOf(row, "resolutionSla", "ResolutionSla") || undefined,
+    slaStatus: textOf(row, "slaStatus", "SlaStatus") || undefined,
   };
 }
 

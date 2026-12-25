@@ -28,7 +28,7 @@ function formatShort(value: string): string {
 
 export function validateHoldDates(startDate: string, endDate: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
-    return "Enter both dates in YYYY-MM-DD format.";
+    return "Pick both a start date and an end date.";
   }
   if (endDate <= startDate) return "End date must be after the start date.";
   if (startDate < toDateOnly(new Date().toISOString())) {

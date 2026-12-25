@@ -1,4 +1,4 @@
-import { API, authHeaders } from "@/shared/services/apiClient";
+import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
 import type {
   RegisteredResident,
   RegisterResidentRequest,
@@ -15,43 +15,74 @@ export interface ResidentProfile {
   flatNumber?: string;
 }
 
-/** Loads tower/wing + flat for the logged-in resident (used by Profile / inbox). */
-export async function getResidentProfile(residentId: string): Promise<ResidentProfile> {
-  const response = await fetch(`${API}/residents/${encodeURIComponent(residentId)}/profile`, {
-    headers: await authHeaders(),
-  });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as {
-      message?: string;
-      Message?: string;
-    };
-    throw new Error(body.message ?? body.Message ?? "Unable to load resident profile.");
-  }
-  const body = (await response.json()) as Record<string, unknown>;
-  const text = (...keys: string[]) => {
-    for (const key of keys) {
-      const value = body[key];
-      if (typeof value === "string" && value.trim()) return value.trim();
-    }
-    return undefined;
-  };
-  const societyIdRaw = body.societyId ?? body.SocietyId;
-  const societyId =
-    typeof societyIdRaw === "string"
-      ? societyIdRaw.trim()
-      : societyIdRaw != null
-        ? String(societyIdRaw).trim()
-        : "";
+const PROFILE_CACHE_TTL_MS = 45_000;
+const profileCache = new Map<string, { at: number; value: ResidentProfile }>();
+const profileInFlight = new Map<string, Promise<ResidentProfile>>();
 
-  return {
-    id: text("id", "Id") ?? residentId,
-    societyId,
-    societyName: text("societyName", "SocietyName"),
-    fullName: text("fullName", "FullName"),
-    phoneNumber: text("phoneNumber", "PhoneNumber"),
-    towerWing: text("towerWing", "TowerWing"),
-    flatNumber: text("flatNumber", "FlatNumber"),
-  };
+export function clearResidentProfileCache(residentId?: string): void {
+  if (residentId) {
+    profileCache.delete(residentId);
+    profileInFlight.delete(residentId);
+    return;
+  }
+  profileCache.clear();
+  profileInFlight.clear();
+}
+
+/** Loads tower/wing + flat for the logged-in resident (used by Profile / support). */
+export async function getResidentProfile(residentId: string): Promise<ResidentProfile> {
+  const now = Date.now();
+  const cached = profileCache.get(residentId);
+  if (cached && now - cached.at < PROFILE_CACHE_TTL_MS) return cached.value;
+  const pending = profileInFlight.get(residentId);
+  if (pending) return pending;
+
+  const request = (async () => {
+    const response = await apiFetch(`${API}/residents/${encodeURIComponent(residentId)}/profile`, {
+      headers: await authHeaders(),
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        Message?: string;
+      };
+      throw new Error(body.message ?? body.Message ?? "Unable to load resident profile.");
+    }
+    const body = (await response.json()) as Record<string, unknown>;
+    const text = (...keys: string[]) => {
+      for (const key of keys) {
+        const value = body[key];
+        if (typeof value === "string" && value.trim()) return value.trim();
+      }
+      return undefined;
+    };
+    const societyIdRaw = body.societyId ?? body.SocietyId;
+    const societyId =
+      typeof societyIdRaw === "string"
+        ? societyIdRaw.trim()
+        : societyIdRaw != null
+          ? String(societyIdRaw).trim()
+          : "";
+
+    const value: ResidentProfile = {
+      id: text("id", "Id") ?? residentId,
+      societyId,
+      societyName: text("societyName", "SocietyName"),
+      fullName: text("fullName", "FullName"),
+      phoneNumber: text("phoneNumber", "PhoneNumber"),
+      towerWing: text("towerWing", "TowerWing"),
+      flatNumber: text("flatNumber", "FlatNumber"),
+    };
+    profileCache.set(residentId, { at: Date.now(), value });
+    return value;
+  })();
+
+  profileInFlight.set(residentId, request);
+  try {
+    return await request;
+  } finally {
+    profileInFlight.delete(residentId);
+  }
 }
 
 /**
@@ -76,6 +107,14 @@ export async function registerResident(
       isMember: true,
       picUrl: null,
       isActive: true,
+      consent: {
+        coreService: request.coreServiceConsent,
+        marketing: request.marketingConsent,
+        analytics: request.analyticsConsent,
+        noticeVersion: request.noticeVersion,
+        policyVersion: request.policyVersion,
+        channel: request.channel,
+      },
     }),
   });
 
@@ -83,12 +122,20 @@ export async function registerResident(
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
       Message?: string;
+      title?: string;
+      detail?: string;
+      Detail?: string;
     };
     if (response.status === 409) {
       throw new Error("An account with this mobile number already exists.");
     }
     throw new Error(
-      body.message ?? body.Message ?? "We could not create your account. Please try again.",
+      body.message ??
+        body.Message ??
+        body.detail ??
+        body.Detail ??
+        body.title ??
+        "We could not create your account. Please try again.",
     );
   }
 
@@ -185,6 +232,9 @@ export async function verifyResidentLoginOtp(
     throw new Error("The sign-in response is incomplete. Please try again.");
   }
 
+  const consentRaw = body.consentRequired ?? body.ConsentRequired;
+  const consentRequired = consentRaw === true || consentRaw === "true";
+
   return {
     token,
     residentId,
@@ -193,5 +243,18 @@ export async function verifyResidentLoginOtp(
     phoneNumber: text("phoneNumber", "PhoneNumber") || phoneNumber,
     towerWing: text("towerWing", "TowerWing") || undefined,
     flatNumber: text("flatNumber", "FlatNumber") || undefined,
+    consentRequired,
   };
+}
+
+/** Best effort: ends the server session; local sign-out proceeds even if this fails. */
+export async function logoutResident(): Promise<void> {
+  try {
+    await fetch(`${API}/auth/resident/logout`, {
+      method: "POST",
+      headers: await authHeaders(),
+    });
+  } catch (error) {
+    console.warn("[residentAuth] server logout failed", error);
+  }
 }

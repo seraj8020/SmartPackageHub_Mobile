@@ -14,6 +14,9 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
+import { RequestReturnPanel } from "@/features/package-returns/components/RequestReturnPanel";
+import { getReturnRequestEligibility, isDeliveredLifecycleStatus } from "@/features/package-returns/utils/residentReturnEligibility";
+import { formatPackageReturnReason } from "@/features/package-returns/utils/returnReasonLabels";
 import {
   arrivalPhotoRequestHeaders,
   damagePhotoRequestHeaders,
@@ -22,7 +25,10 @@ import {
   refreshDamagePhotoUrl,
   type ResidentPackageDetail,
 } from "@/shared/services/packageApi";
+import { API, authTokenHeader } from "@/shared/services/apiClient";
 import { colors } from "@/shared/theme/colors";
+import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
+import { getPackageOverdueInfo } from "@/features/package-inbox/utils/residentPackageStatus";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = NativeStackScreenProps<ResidentStackParamList, "PackageDetail">;
@@ -80,9 +86,12 @@ export function ResidentPackageDetailScreen({ route }: Props) {
   const [damageHeaders, setDamageHeaders] = useState<Record<string, string> | undefined>();
   const [retryingArrival, setRetryingArrival] = useState(false);
   const [retryingDamage, setRetryingDamage] = useState(false);
+  const [returnPhotoHeaders, setReturnPhotoHeaders] = useState<Record<string, string>>({});
+  const [ownerResidentId, setOwnerResidentId] = useState(pkg.residentId ?? "");
 
   const reloadDetail = useCallback(async (ownerId: string) => {
     const result = await getResidentPackageDetail(ownerId, pkg.id);
+    setOwnerResidentId(ownerId);
     setDetail(result);
     setArrivalUrl(result.arrivalPhotoUrl);
     setDamageUrl(result.damagePhotoUrl);
@@ -151,6 +160,8 @@ export function ResidentPackageDetailScreen({ route }: Props) {
     }, [pkg, reloadDetail]),
   );
 
+  useEffect(() => { void authTokenHeader().then(setReturnPhotoHeaders); }, []);
+
   const retryArrival = useCallback(async () => {
     setRetryingArrival(true);
     try {
@@ -184,10 +195,21 @@ export function ResidentPackageDetailScreen({ route }: Props) {
   }, [pkg.id]);
 
   const current = detail ?? pkg;
+  const overdueInfo = getPackageOverdueInfo(current);
   const showArrival =
     Boolean(arrivalUrl) || arrivalFailed || Boolean(current.hasArrivalPhoto);
   const showDamage = Boolean(current.isDamaged);
   const hasCollector = Boolean(current.authorizedCollectorName);
+  const returnEligibility = getReturnRequestEligibility({
+    status: current.status,
+    returnStatus: current.returnStatus,
+    deliveredAt: current.deliveredAt,
+    treatBlankAsDelivered: false,
+  });
+  const isDeliveredLifecycle =
+    isDeliveredLifecycleStatus(current.status);
+  const showStoredReturn =
+    returnEligibility.alreadyRequested || Boolean(current.returnReason);
 
   return (
     <View style={styles.root}>
@@ -200,6 +222,11 @@ export function ResidentPackageDetailScreen({ route }: Props) {
         </View>
         <View style={styles.statusRow}>
           <Text style={styles.status}>{current.status ?? "Shelved"}</Text>
+          {overdueInfo.isOverdue ? (
+            <Text style={styles.overdueBadge}>
+              Overdue · {overdueInfo.overdueDays > 0 ? `${overdueInfo.overdueDays}d` : `${overdueInfo.heldHours}h`}
+            </Text>
+          ) : null}
           {current.isDamaged ? <Text style={styles.damaged}>Damaged on arrival</Text> : null}
           {hasCollector ? <Text style={styles.collectorBadge}>Authorized collector</Text> : null}
         </View>
@@ -277,25 +304,84 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           </View>
         ) : null}
 
-        <Pressable
-          style={styles.primaryAction}
-          onPress={() => navigation.navigate("AuthorizeCollector", { pkg: current })}
-        >
-          <Text style={styles.primaryActionText}>
-            {hasCollector ? "Manage authorized collector" : "Authorize someone to collect"}
-          </Text>
-        </Pressable>
+        {!loading && showStoredReturn ? (
+          <View style={styles.returnSummary}>
+            <Text style={styles.sectionTitle}>Your return request</Text>
+            <View style={styles.card}>
+              <Text style={styles.returnReason}>
+                {formatPackageReturnReason(current.returnReason)}
+              </Text>
+              {current.returnNote ? <Text style={styles.note}>{current.returnNote}</Text> : null}
+              {current.returnPhotos?.length ? (
+                <View style={styles.returnPhotos}>
+                  {current.returnPhotos.map((photo) => {
+                    const ownerId = ownerResidentId || current.residentId || "";
+                    const proxyUri = ownerId
+                      ? `${API}/residents/${encodeURIComponent(ownerId)}/packages/${encodeURIComponent(current.id)}/return-photos/${encodeURIComponent(photo.id)}`
+                      : "";
+                    const uri = photo.photoUrl || proxyUri;
+                    if (!uri) return null;
+                    return (
+                      <Image
+                        key={photo.id}
+                        source={{
+                          uri,
+                          ...(photo.photoUrl ? {} : { headers: returnPhotoHeaders }),
+                        }}
+                        style={styles.returnPhoto}
+                        accessibilityLabel="Return evidence photo"
+                      />
+                    );
+                  })}
+                </View>
+              ) : null}
+              {current.returnRequestedAt ? (
+                <Text style={styles.returnMeta}>
+                  Requested {formatDisplayTimestamp(current.returnRequestedAt)}
+                </Text>
+              ) : null}
+              {current.returnStatus ? (
+                <Text style={styles.returnMeta}>Status · {current.returnStatus}</Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
 
-        <Pressable
-          style={styles.deliveryButton}
-          onPress={() => navigation.navigate("DeliveryPreference", { pkg: current })}
-        >
-          <Text style={styles.deliveryText}>
-            {current.deliverySlotStatus === "booked" || current.deliverySlotLabel
-              ? "Change door delivery schedule"
-              : "Schedule door delivery"}
-          </Text>
-        </Pressable>
+        {!loading && isDeliveredLifecycle && !showStoredReturn ? (
+          <RequestReturnPanel
+            eligibility={returnEligibility}
+            onRequest={() =>
+              navigation.navigate("ReturnRequest", {
+                packageId: pkg.id,
+                packageLabel: pkg.pkgNumber || pkg.tracking || pkg.courier,
+              })
+            }
+          />
+        ) : null}
+
+        {!isDeliveredLifecycle ? (
+          <>
+            <Pressable
+              style={styles.primaryAction}
+              onPress={() => navigation.navigate("AuthorizeCollector", { pkg: current })}
+            >
+              <Text style={styles.primaryActionText}>
+                {hasCollector ? "Manage authorized collector" : "Authorize someone to collect"}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.deliveryButton}
+              onPress={() => navigation.navigate("DeliveryPreference", { pkg: current })}
+            >
+              <Text style={styles.deliveryText}>
+                {current.deliverySlotStatus === "booked" || current.deliverySlotLabel
+                  ? "Change door delivery schedule"
+                  : "Schedule door delivery"}
+              </Text>
+            </Pressable>
+          </>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -346,6 +432,18 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "700",
   },
+  overdueBadge: {
+    color: "#BE123C",
+    backgroundColor: "#FFE4E6",
+    borderColor: "#FECDD3",
+    overflow: "hidden",
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 10,
+    fontWeight: "700",
+  },
   collectorBadge: {
     color: "#047857",
     backgroundColor: "#ECFDF5",
@@ -370,6 +468,7 @@ const styles = StyleSheet.create({
   loading: { marginTop: 20 },
   damageSection: { marginTop: 16 },
   collectorSummary: { marginTop: 16 },
+  returnSummary: { marginTop: 16 },
   scheduleHistory: { marginTop: 16 },
   historyRow: {
     paddingVertical: 10,
@@ -406,12 +505,16 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   collectorActive: { color: "#166534", fontSize: 13, fontWeight: "700" },
+  returnReason: { color: colors.text, fontSize: 13, fontWeight: "700" },
+  returnMeta: { color: colors.textMuted, fontSize: 11, marginTop: 6 },
   photo: { width: "100%", height: 220, borderRadius: 10, backgroundColor: "#E7EBEF", marginBottom: 8 },
   placeholder: { alignItems: "center", justifyContent: "center", padding: 6 },
   placeholderText: { color: "#697586", fontSize: 9, textAlign: "center", marginTop: 2 },
   retry: { paddingVertical: 6, paddingHorizontal: 8 },
   retryText: { color: colors.primary, fontSize: 11, fontWeight: "700" },
   note: { color: colors.textMuted, fontSize: 11, lineHeight: 16, marginTop: 6 },
+  returnPhotos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  returnPhoto: { width: 82, height: 82, borderRadius: 9, backgroundColor: "#E7EBEF" },
   primaryAction: {
     marginHorizontal: 16,
     marginTop: 16,

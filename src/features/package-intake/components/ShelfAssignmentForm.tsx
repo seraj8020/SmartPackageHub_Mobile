@@ -8,6 +8,7 @@ import {
 import { colors } from "@/shared/theme/colors";
 
 type Props = {
+  title?: string;
   shelf: string;
   row: string;
   suggested: string;
@@ -23,6 +24,7 @@ type Props = {
 };
 
 export function ShelfAssignmentForm({
+  title = "Assign hub slot",
   shelf,
   row,
   suggested,
@@ -103,7 +105,7 @@ export function ShelfAssignmentForm({
 
   return (
     <View style={styles.wrap}>
-      <Text style={styles.title}>Assign hub slot</Text>
+      {title ? <Text style={styles.title}>{title}</Text> : null}
       <Text style={styles.hint}>
         {selected
           ? `${selected.code} · ${selected.isColdStorage ? "Cold" : "Ambient"} · ${

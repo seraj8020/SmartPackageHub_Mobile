@@ -8,11 +8,18 @@ export interface DeliverySlotWindow {
   isFull: boolean;
   /** System 6–9 fallback already set at shelving — not selectable by residents. */
   isDefaultWindow?: boolean;
+  /** Window already started or ended for the selected day (society local time). */
+  isPast?: boolean;
 }
 
 export interface DeliverySlotAvailability {
   date: string;
   windows: DeliverySlotWindow[];
+  /** Resident door bookings used for this package (excludes system default). */
+  residentBookingCount?: number;
+  /** How many more resident schedule changes are allowed. */
+  remainingRescheduleAttempts?: number;
+  maxRescheduleAttempts?: number;
 }
 
 export type PreferredDeliveryMethod = "DoorDelivery" | "CounterPickup";
@@ -38,4 +45,8 @@ export interface DeliverySlotBooking {
   notes: string;
   pkgNumber?: string;
   courier?: string;
+  message?: string;
+  remainingRescheduleAttempts?: number;
+  maxRescheduleAttempts?: number;
+  residentBookingCount?: number;
 }

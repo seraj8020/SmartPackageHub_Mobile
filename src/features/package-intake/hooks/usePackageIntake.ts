@@ -23,6 +23,7 @@ import { useLabelScanner } from "@/features/package-intake/hooks/useLabelScanner
 import { useResidentMatching } from "@/features/package-intake/hooks/useResidentMatching";
 import { enqueueIntake } from "@/features/package-intake/services/intakeQueueDb";
 import { flushIntakeQueue } from "@/features/package-intake/services/intakeQueueSync";
+import { syncStaffCacheAfterIntake } from "@/features/package-intake/services/intakeCacheSync";
 
 function parsePositiveNumber(value: string): number | undefined {
   const n = Number(value);
@@ -240,7 +241,7 @@ export function usePackageIntake(options: {
     setBusy(true);
     scanner.setError(null);
     const trimmedName = staffName.trim() || "Hub Staff";
-    await SecureStore.setItemAsync(STAFF_NAME_STORAGE_KEY, trimmedName);
+    void SecureStore.setItemAsync(STAFF_NAME_STORAGE_KEY, trimmedName);
 
     const courier = scanner.courier.trim();
     if (!courier) {
@@ -317,9 +318,10 @@ export function usePackageIntake(options: {
         await uploadParcelPhoto(arrival.clientPhotoId, arrival.uri, { alreadyCompressed: true });
         if (alive.current) setPhotoState("Arrival photo saved");
         const result = await confirmIntake(payload);
+        syncStaffCacheAfterIntake(payload, result);
         scanner.stopCamera();
         setReceipt(result);
-        // Confirm already links the photo. Re-link after the receipt if the row is still missing.
+        // Confirm already links the photo. Re-link in the background if PackageImage is still missing.
         if (!result.photoStored && arrival.clientPhotoId) {
           void linkParcelPhoto(arrival.clientPhotoId, result.intakeId, result.packageId)
             .then(() => {

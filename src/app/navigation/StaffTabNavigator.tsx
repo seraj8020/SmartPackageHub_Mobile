@@ -20,9 +20,14 @@ import { tokenStorage } from "@/shared/services/tokenStorage";
 import { resetToRoot } from "@/app/navigation/navigationHelpers";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getSocieties } from "@/shared/services/packageApi";
+import { clearSocietiesCache, getSocieties } from "@/shared/services/packageApi";
+import { clearShelfInventoryCache } from "@/features/shelf-management/services/shelfInventoryApi";
 import { SignOutButton } from "@/shared/ui/SignOutButton";
 import { colors } from "@/shared/theme/colors";
+import {
+  clearArrivalPhotoHeadersCache,
+  ensureArrivalPhotoHeaders,
+} from "@/features/package-inbox/services/arrivalPhotoHeaders";
 import { clearStaffPackagesCache } from "@/features/package-inbox/services/staffPackageCache";
 import { invalidateDispatchedPackagesCache } from "@/features/package-handover/services/handoverPackageCache";
 
@@ -42,6 +47,12 @@ export function StaffTabNavigator() {
 
   useEffect(() => loadSession(), [loadSession]);
   const societyId = session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
+
+  // Warm arrival-photo auth before Receive / Shelf lists paint.
+  useEffect(() => {
+    if (!session) return;
+    void ensureArrivalPhotoHeaders();
+  }, [session]);
 
   useEffect(() => {
     let active = true;
@@ -68,6 +79,9 @@ export function StaffTabNavigator() {
         invalidateDispatchedPackagesCache(cachedSocietyId);
       }
     }
+    clearSocietiesCache();
+    clearShelfInventoryCache();
+    clearArrivalPhotoHeadersCache();
     await clearStaffSession();
     await tokenStorage.removeToken();
     resetToRoot(navigation, "Launch");

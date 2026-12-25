@@ -108,13 +108,19 @@ export function ResidentProfileScreen() {
       let nextSession = stored;
       let phone = stored.phoneNumber;
       let nextSocietyName = "";
-      try {
-        const profile = await getResidentProfile(stored.residentId);
-        const fullName = profile.fullName?.trim() || stored.fullName;
-        const towerWing = profile.towerWing?.trim() || undefined;
-        const flatNumber = profile.flatNumber?.trim() || undefined;
-        phone = profile.phoneNumber?.trim() || stored.phoneNumber;
-        nextSocietyName = profile.societyName?.trim() || "";
+
+      const [profileResult, societies, prefs] = await Promise.all([
+        getResidentProfile(stored.residentId).catch(() => null),
+        getSocieties().catch(() => []),
+        loadResidentNotificationPrefs(stored.residentId),
+      ]);
+
+      if (profileResult) {
+        const fullName = profileResult.fullName?.trim() || stored.fullName;
+        const towerWing = profileResult.towerWing?.trim() || undefined;
+        const flatNumber = profileResult.flatNumber?.trim() || undefined;
+        phone = profileResult.phoneNumber?.trim() || stored.phoneNumber;
+        nextSocietyName = profileResult.societyName?.trim() || "";
         if (
           fullName !== stored.fullName ||
           towerWing !== stored.towerWing ||
@@ -124,12 +130,9 @@ export function ResidentProfileScreen() {
           nextSession = { ...stored, fullName, towerWing, flatNumber, phoneNumber: phone };
           await setResidentSession(nextSession);
         }
-      } catch {
-        // Keep session values if profile cannot be loaded.
       }
 
       if (!nextSocietyName) {
-        const societies = await getSocieties().catch(() => []);
         nextSocietyName =
           societies.find((item) => item.id === nextSession.societyId)?.name ?? "";
       }
@@ -137,8 +140,7 @@ export function ResidentProfileScreen() {
       setSession(nextSession);
       setPhoneNumber(phone);
       setSocietyName(nextSocietyName);
-      setPrefs(await loadResidentNotificationPrefs(nextSession.residentId));
-    } finally {
+      setPrefs(prefs);    } finally {
       setLoading(false);
     }
   }, []);
@@ -315,7 +317,26 @@ export function ResidentProfileScreen() {
               icon="time-outline"
               title="Door preference"
               body="Set a door window from a package in Inbox"
-              onPress={() => navigation.navigate("Home")}
+              onPress={() => navigation.navigate("Packages")}
+            />
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Privacy</Text>
+          <View style={styles.card}>
+            <LinkRow
+              icon="options-outline"
+              title="Consents"
+              body="Review, update, or withdraw core and optional consents"
+              onPress={() => navigation.navigate("Consents")}
+            />
+            <View style={styles.detailDivider} />
+            <LinkRow
+              icon="shield-checkmark-outline"
+              title="Privacy & data"
+              body="Request erase of your personal data"
+              onPress={() => navigation.navigate("DataRights")}
             />
           </View>
         </View>

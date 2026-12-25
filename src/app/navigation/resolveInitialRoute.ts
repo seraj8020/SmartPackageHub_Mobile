@@ -1,5 +1,6 @@
 import type { RootStackParamList } from "@/app/navigation/types";
 import {
+  clearResidentSession,
   clearStaffSession,
   getResidentSession,
   getStaffSession,
@@ -9,7 +10,7 @@ import { tokenStorage } from "@/shared/services/tokenStorage";
 
 /**
  * Cold-start route from persisted session; Launch when signed out or when the
- * server session is already gone (Redis miss) even if local TTL still looks valid.
+ * server session is already gone (Redis miss / soft erase) even if local TTL still looks valid.
  */
 export async function resolveInitialRoute(): Promise<
   keyof RootStackParamList
@@ -28,7 +29,14 @@ export async function resolveInitialRoute(): Promise<
   }
 
   const resident = await getResidentSession();
-  if (resident) return "ResidentApp";
+  if (resident) {
+    const alive = await probeResidentSession(token);
+    if (!alive) {
+      await Promise.all([clearResidentSession(), tokenStorage.removeToken()]);
+      return "Launch";
+    }
+    return "ResidentApp";
+  }
 
   await tokenStorage.removeToken();
   return "Launch";
@@ -48,6 +56,22 @@ async function probeStaffSession(token: string): Promise<boolean> {
     return true;
   } catch {
     // Network blip — keep local session; screens will retry.
+    return true;
+  }
+}
+
+/** 401 when Redis session missing or soft-erased (revoked). */
+async function probeResidentSession(token: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${API}/auth/resident/session`, {
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (response.status === 401) return false;
+    return true;
+  } catch {
     return true;
   }
 }

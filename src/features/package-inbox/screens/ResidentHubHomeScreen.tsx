@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, Text } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -6,16 +6,23 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import { resetToRoot } from "@/app/navigation/navigationHelpers";
 import type { ResidentSessionState } from "@/features/authentication/models/auth.types";
 import {
+  clearResidentProfileCache,
+  logoutResident,
+} from "@/features/authentication/services/residentAuthApi";
+import { clearArrivalPhotoHeadersCache } from "@/features/package-inbox/services/arrivalPhotoHeaders";
+import {
   clearResidentSession,
   getResidentSession,
 } from "@/features/authentication/services/sessionStorage";
 import {
+  clearResidentPackagesCache,
   getCachedResidentPackages,
   isResidentPackagesCacheFresh,
   setCachedResidentPackages,
 } from "@/features/package-inbox/services/residentPackageCache";
 import { isResidentInboxPackage } from "@/features/package-inbox/utils/residentPackageStatus";
 import {
+  clearSocietiesCache,
   getResidentHistory,
   getResidentPackages,
   getSocieties,
@@ -34,6 +41,7 @@ export function ResidentHubHomeScreen() {
   const [societyName, setSocietyName] = useState("");
   const [packages, setPackages] = useState<HubPackage[]>([]);
   const [historyCount, setHistoryCount] = useState(0);
+  const historyLoadedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -51,7 +59,7 @@ export function ResidentHubHomeScreen() {
   }, [navigation]);
 
   useEffect(() => {
-    if (!session?.societyId) return;
+    if (!session?.societyId || societyName) return;
     let active = true;
     void getSocieties()
       .then((rows) => {
@@ -62,7 +70,7 @@ export function ResidentHubHomeScreen() {
     return () => {
       active = false;
     };
-  }, [session?.societyId]);
+  }, [session?.societyId, societyName]);
 
   useFocusEffect(
     useCallback(() => {
@@ -72,22 +80,32 @@ export function ResidentHubHomeScreen() {
       const cached = getCachedResidentPackages(residentId);
       if (cached) setPackages(cached);
 
-      const packagesPromise = isResidentPackagesCacheFresh(residentId) && cached
-        ? Promise.resolve(cached)
-        : getResidentPackages(residentId).then((rows) => {
-            setCachedResidentPackages(residentId, rows);
-            return rows;
-          });
+      const packagesFresh = Boolean(cached && isResidentPackagesCacheFresh(residentId));
+      const packagesPromise =
+        packagesFresh && cached
+          ? Promise.resolve(cached)
+          : getResidentPackages(residentId).then((rows) => {
+              setCachedResidentPackages(residentId, rows);
+              return rows;
+            });
 
-      // Inbox packages exclude Delivered — history count needs the dedicated endpoint.
-      void Promise.all([
-        packagesPromise,
-        getResidentHistory(residentId).catch(() => []),
-      ])
+      // History is only for the tile count — skip when packages cache is still fresh
+      // and we already painted a count from a prior visit this session.
+      const historyPromise =
+        packagesFresh && historyLoadedRef.current
+          ? Promise.resolve(null)
+          : getResidentHistory(residentId)
+              .then((rows) => {
+                historyLoadedRef.current = true;
+                return rows;
+              })
+              .catch(() => []);
+
+      void Promise.all([packagesPromise, historyPromise])
         .then(([rows, history]) => {
           if (!active) return;
           setPackages(rows);
-          setHistoryCount(history.length);
+          if (history) setHistoryCount(history.length);
         })
         .catch(() => undefined);
       return () => {
@@ -116,6 +134,16 @@ export function ResidentHubHomeScreen() {
   const greeting = `${greetingForNow()}, ${firstNameFrom(session?.fullName ?? "there")}`;
 
   async function signOut() {
+    await logoutResident();
+    if (session?.residentId) {
+      clearResidentPackagesCache(session.residentId);
+      clearResidentProfileCache(session.residentId);
+    } else {
+      clearResidentPackagesCache();
+      clearResidentProfileCache();
+    }
+    clearSocietiesCache();
+    clearArrivalPhotoHeadersCache();
     await clearResidentSession();
     await tokenStorage.removeToken();
     resetToRoot(navigation, "Launch");

@@ -31,9 +31,13 @@ export async function recognizeLabelFromUri(imageUri: string): Promise<OcrResult
     return emptyUnavailable(started);
   }
   try {
-    // Dynamic import so Expo Go / web still load the app without the native module.
+    // Require (not import()) so Jest can load the mocked native module.
+    // Expo Go / web still skip this path when NativeModules.TextRecognition is null.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const TextRecognition = (
-      await import("@react-native-ml-kit/text-recognition")
+      require("@react-native-ml-kit/text-recognition") as {
+        default: { recognize: (uri: string) => Promise<{ text?: string } | null> };
+      }
     ).default;
     const result = await TextRecognition.recognize(imageUri);
     const text = (result?.text ?? "").trim();
