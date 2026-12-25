@@ -308,7 +308,12 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
       textOf(row, "authorizedCollectorPhone", "AuthorizedCollectorPhone") || undefined,
     authorizedCollectorNote:
       textOf(row, "authorizedCollectorNote", "AuthorizedCollectorNote") || undefined,
-    isOverdue: row.isOverdue === true || row.IsOverdue === true,
+    isOverdue:
+      typeof row.isOverdue === "boolean"
+        ? row.isOverdue
+        : typeof row.IsOverdue === "boolean"
+          ? row.IsOverdue
+          : undefined,
     heldHours: Number(row.heldHours ?? row.HeldHours) || 0,
     overdueDays: Number(row.overdueDays ?? row.OverdueDays) || 0,
     ...damage,

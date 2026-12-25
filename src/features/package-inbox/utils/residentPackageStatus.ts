@@ -18,37 +18,37 @@ export interface OverdueInfo {
   overdueDays: number;
 }
 
+const DEFAULT_OVERDUE_AFTER_HOURS = 24;
+
 /**
- * Evaluates whether a package is overdue (pending >= 24h).
- * Uses API flags (isOverdue) if present, or calculates dynamically from receivedAt.
+ * A shelved package is overdue after the configured threshold (default 24h)
+ * from ready-for-pickup / shelf time. Delivered, dispatched, and cancelled
+ * packages clear the flag.
  */
 export function getPackageOverdueInfo(pkg: Partial<HubPackage>): OverdueInfo {
   const status = pkg.status ?? "Shelved";
-  const isWaiting = status === "Shelved" || status === "Received";
-
-  if (!isWaiting) {
+  if (status !== "Shelved") {
     return { isOverdue: false, heldHours: 0, overdueDays: 0 };
   }
 
-  if (pkg.isOverdue === true) {
-    const hours = pkg.heldHours || 24;
-    const days = pkg.overdueDays || Math.floor(hours / 24);
-    return { isOverdue: true, heldHours: hours, overdueDays: days };
+  if (typeof pkg.isOverdue === "boolean") {
+    const hours = pkg.heldHours ?? 0;
+    const days = pkg.isOverdue ? pkg.overdueDays || Math.max(1, Math.floor(hours / 24)) : 0;
+    return { isOverdue: pkg.isOverdue, heldHours: hours, overdueDays: days };
   }
 
-  if (!pkg.receivedAt) {
+  const waitingSince = pkg.shelfAssignedAtUtc || pkg.receivedAt;
+  if (!waitingSince) {
     return { isOverdue: false, heldHours: 0, overdueDays: 0 };
   }
 
-  const receivedMs = Date.parse(pkg.receivedAt);
-  if (Number.isNaN(receivedMs)) {
+  const waitingMs = Date.parse(waitingSince);
+  if (Number.isNaN(waitingMs)) {
     return { isOverdue: false, heldHours: 0, overdueDays: 0 };
   }
 
-  const diffMs = Date.now() - receivedMs;
-  const heldHours = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60)));
-  const isOverdue = heldHours >= 24;
+  const heldHours = Math.max(0, Math.floor((Date.now() - waitingMs) / (1000 * 60 * 60)));
+  const isOverdue = heldHours >= DEFAULT_OVERDUE_AFTER_HOURS;
   const overdueDays = isOverdue ? Math.max(1, Math.floor(heldHours / 24)) : 0;
-
   return { isOverdue, heldHours, overdueDays };
 }

@@ -194,6 +194,25 @@ describe("resident screens", () => {
     ]);
     renderWithProviders(<ResidentHomeScreen />);
     await waitFor(() => expect(screen.getByText("AWB AWB9")).toBeTruthy());
+    expect(screen.getByText(/Overdue ·/)).toBeTruthy();
+    expect(screen.getByText(/You have 1 overdue package/)).toBeTruthy();
+  });
+
+  it("does not show an overdue badge for a freshly shelved package", async () => {
+    const now = new Date().toISOString();
+    packageApi.getResidentPackages.mockResolvedValue([
+      hubPackage({
+        courierAwb: "AWB-FRESH",
+        status: "Shelved",
+        receivedAt: now,
+        shelfAssignedAtUtc: now,
+        isOverdue: false,
+      }),
+    ]);
+    renderWithProviders(<ResidentHomeScreen />);
+    await waitFor(() => expect(screen.getByText("AWB AWB-FRESH")).toBeTruthy());
+    expect(screen.queryByText(/Overdue ·/)).toBeNull();
+    expect(screen.queryByText(/overdue package/)).toBeNull();
   });
 
   it("shows history empty, error, and items", async () => {
@@ -270,6 +289,7 @@ describe("resident screens", () => {
     const props = navProps({ route: { params: { pkg: hubPackage() } } });
     renderWithProviders(<ResidentPackageDetailScreen {...(props as never)} />);
     await waitFor(() => expect(screen.getByText("PKG001")).toBeTruthy());
+    expect(screen.getByText(/Overdue ·/)).toBeTruthy();
     expect(screen.getByText("Manage authorized collector")).toBeTruthy();
     fireEvent.press(screen.getByText("Change door delivery schedule"));
     expect(mockNavigate).toHaveBeenCalled();
@@ -287,6 +307,7 @@ describe("resident screens", () => {
       />,
     );
     await waitFor(() => expect(screen.getByText("Return")).toBeTruthy());
+    expect(screen.queryByText(/Overdue ·/)).toBeNull();
   });
 
   it("loads consent settings and reports load errors", async () => {

@@ -17,6 +17,7 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import type { ResidentSessionState } from "@/features/authentication/models/auth.types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { CodApprovalDialog } from "@/features/package-inbox/components/CodApprovalDialog";
+import { OverdueCollectionDialog } from "@/features/package-inbox/components/OverdueCollectionDialog";
 import { InboxPackageCard } from "@/features/package-inbox/components/InboxPackageCard";
 import {
   getCachedResidentPackages,
@@ -115,12 +116,7 @@ export function ResidentHomeScreen() {
     [packages],
   );
   const dueOverduePackages = useMemo(
-    () =>
-      packages.filter(
-        (pkg) =>
-          ((pkg.status ?? "Shelved") === "Shelved" || (pkg.status ?? "Shelved") === "Received") &&
-          (dueOverdueIds.has(pkg.id) || getPackageOverdueInfo(pkg).isOverdue),
-      ),
+    () => packages.filter((pkg) => pkg.status === "Shelved" && dueOverdueIds.has(pkg.id)),
     [packages, dueOverdueIds],
   );
   // One modal at a time: the COD approval pop-up wins; the reminder shows once it closes.
@@ -255,6 +251,18 @@ export function ResidentHomeScreen() {
           }}
           onDismiss={() => {
             setDismissedCodIds((prev) => new Set([...prev, pendingCod.id]));
+          }}
+        />
+      ) : null}
+      {showOverdueDialog ? (
+        <OverdueCollectionDialog
+          packages={dueOverduePackages}
+          onDismiss={() => {
+            const ids = dueOverduePackages.map((pkg) => pkg.id);
+            // Close immediately; saving is best-effort and logged on failure.
+            setDueOverdueIds(new Set());
+            const residentId = session?.residentId;
+            if (residentId) void dismissOverdueReminders(residentId, ids);
           }}
         />
       ) : null}
