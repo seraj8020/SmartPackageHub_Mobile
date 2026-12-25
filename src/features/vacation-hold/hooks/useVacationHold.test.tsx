@@ -60,8 +60,8 @@ describe("useVacationHold", () => {
 
     holdApi.getVacationHold.mockResolvedValue({
       isActive: true,
-      startDate: "2026-12-22T00:00:00Z",
-      endDate: "2026-12-30T00:00:00Z",
+      startDate: "2026-12-26T00:00:00Z",
+      endDate: "2026-12-31T00:00:00Z",
       towerWing: "A",
       flatNumber: "101",
     });
@@ -80,8 +80,8 @@ describe("useVacationHold", () => {
     const noSociety = renderHook(() => useVacationHold("res-1", ""));
     await waitFor(() => expect(noSociety.result.current.loading).toBe(false));
     act(() => {
-      noSociety.result.current.setStartDate("2026-12-22");
-      noSociety.result.current.setEndDate("2026-12-30");
+      noSociety.result.current.setStartDate("2026-12-26");
+      noSociety.result.current.setEndDate("2026-12-31");
     });
     await act(async () => {
       await noSociety.result.current.save();

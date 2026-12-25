@@ -296,7 +296,7 @@ describe("navigation", () => {
     await waitFor(() => expect(screen.getByText("No shelved packages yet")).toBeTruthy());
   });
 
-  it("starts on a pending return draft and shows consent when required", async () => {
+  it("starts on a pending return draft and skips the post-login consent popup", async () => {
     const draftApi = jest.requireMock("@/features/package-returns/services/returnRequestDraftStorage");
     draftApi.getReturnRequestDraft.mockResolvedValueOnce({
       packageId: "pkg-1",
@@ -324,7 +324,8 @@ describe("navigation", () => {
         <ResidentStackNavigator />
       </NavigationContainer>,
     );
-    await waitFor(() => expect(screen.getByText("Core service consent required")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("My packages")).toBeTruthy(), { timeout: 10000 });
+    expect(screen.queryByText("Core service consent required")).toBeNull();
   });
 
   it("renders resident and staff tab navigators", async () => {
