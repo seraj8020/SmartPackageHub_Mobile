@@ -324,9 +324,10 @@ export async function uploadDamagePhoto(
 export async function uploadParcelPhoto(
   clientPhotoId: string,
   uri: string,
+  options?: { alreadyCompressed?: boolean },
 ): Promise<{ clientPhotoId: string; storageKey: string; linked: boolean }> {
-  // Soft-limit 1 MB client-side so high-res phones stay under the API/GCS 1.5 MB cap.
-  const readyUri = await compressImageIfNeeded(uri);
+  // Confirm already compressed the snap. Queue flush still compresses here.
+  const readyUri = options?.alreadyCompressed ? uri : await compressImageIfNeeded(uri);
   const imageBase64 = await FileSystem.readAsStringAsync(readyUri, {
     encoding: FileSystem.EncodingType.Base64,
   });
