@@ -124,7 +124,7 @@ export function usePackageIntake(options: {
     });
   }
 
-  async function captureStill(options?: { withBase64?: boolean }) {
+  async function captureStill(options?: { withBase64?: boolean; restartCamera?: boolean }) {
     if (!scanner.cameraOn) {
       throw new Error("Open the camera first, then snap the parcel photo.");
     }
@@ -144,7 +144,7 @@ export function usePackageIntake(options: {
           skipProcessing: true,
           shutterSound: false,
         }),
-        12000,
+        5000,
         "Photo capture timed out. Tap Open camera / Scan barcode again, then retry the snap.",
       );
       if (!photo?.uri) {
@@ -152,8 +152,11 @@ export function usePackageIntake(options: {
       }
       capturedUri = photo.uri;
     } finally {
-      // Full camera off→on so the next snap/OCR is not stuck on a dead session.
-      await scanner.recoverAfterStill();
+      // Snap and damage need the preview back. Confirm uploads next and stops the camera,
+      // so waiting for the restart only delays the receipt.
+      if (options?.restartCamera !== false) {
+        await scanner.recoverAfterStill();
+      }
     }
 
     const uri = await compressImageIfNeeded(capturedUri);
@@ -173,13 +176,18 @@ export function usePackageIntake(options: {
     if (scanner.photoIdRef.current && scanner.photoUriRef.current && parcelPhotoReady) {
       return { clientPhotoId: scanner.photoIdRef.current, uri: scanner.photoUriRef.current };
     }
-    const photo = await captureStill();
-    const clientPhotoId = createClientId();
-    scanner.photoIdRef.current = clientPhotoId;
-    scanner.photoUriRef.current = photo.uri;
-    setParcelPhotoReady(true);
-    setPhotoState("Arrival photo captured");
-    return { clientPhotoId, uri: photo.uri };
+    try {
+      const photo = await captureStill({ restartCamera: false });
+      const clientPhotoId = createClientId();
+      scanner.photoIdRef.current = clientPhotoId;
+      scanner.photoUriRef.current = photo.uri;
+      setParcelPhotoReady(true);
+      setPhotoState("Arrival photo captured");
+      return { clientPhotoId, uri: photo.uri };
+    } catch (err) {
+      await scanner.recoverAfterStill();
+      throw err;
+    }
   }
 
   /** Explicit snap for a normal (undamaged) parcel — stores under arrival/. */
@@ -306,22 +314,23 @@ export function usePackageIntake(options: {
 
       try {
         setPhotoState("Uploading arrival photo…");
-        await uploadParcelPhoto(arrival.clientPhotoId, arrival.uri);
+        await uploadParcelPhoto(arrival.clientPhotoId, arrival.uri, { alreadyCompressed: true });
         if (alive.current) setPhotoState("Arrival photo saved");
         const result = await confirmIntake(payload);
-        // Confirm writes the intake↔photo link; cheap re-link if PackageImage row is still missing.
-        if (!result.photoStored && arrival.clientPhotoId) {
-          try {
-            await linkParcelPhoto(arrival.clientPhotoId, result.intakeId, result.packageId);
-            if (alive.current) setPhotoState("Arrival photo linked for resident");
-          } catch {
-            if (alive.current) {
-              setPhotoState("Arrival photo saved but not linked — resident may not see it yet");
-            }
-          }
-        }
         scanner.stopCamera();
         setReceipt(result);
+        // Confirm already links the photo. Re-link after the receipt if the row is still missing.
+        if (!result.photoStored && arrival.clientPhotoId) {
+          void linkParcelPhoto(arrival.clientPhotoId, result.intakeId, result.packageId)
+            .then(() => {
+              if (alive.current) setPhotoState("Arrival photo linked for resident");
+            })
+            .catch(() => {
+              if (alive.current) {
+                setPhotoState("Arrival photo saved but not linked — resident may not see it yet");
+              }
+            });
+        }
         if (damagePhoto) {
           setDamageState("Saving damage photo…");
           uploadDamagePhoto(result.intakeId, damagePhoto, damageNote.trim() || undefined)
@@ -344,6 +353,7 @@ export function usePackageIntake(options: {
           );
         if (!networkFlake) {
           // Hub rejected the intake (validation, duplicate AWB, auth, etc.) — do not fake offline.
+          void scanner.recoverAfterStill();
           scanner.setError(message || "Could not confirm intake");
           return;
         }
@@ -355,6 +365,7 @@ export function usePackageIntake(options: {
         void flushIntakeQueue();
       }
     } catch (err) {
+      void scanner.recoverAfterStill();
       scanner.setError(err instanceof Error ? err.message : "Could not confirm intake");
     } finally {
       setBusy(false);
