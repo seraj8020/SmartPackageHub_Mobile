@@ -129,6 +129,8 @@ const mockIntake = {
   sellerName: "Flipkart",
   setSellerName: jest.fn(),
   returnPolicies: [],
+  returnPoliciesLoading: false,
+  refreshReturnPolicies: jest.fn(async () => undefined),
   vacationHoldCheck: {
     hasActiveHold: false,
     blocked: false,
@@ -244,6 +246,32 @@ describe("staff intake screens", () => {
     expect(mockNavigate).toHaveBeenCalledWith("ScanCamera");
     fireEvent.press(screen.getByText("Clear and rescan"));
     expect(mockIntake.reset).toHaveBeenCalled();
+  });
+
+  it("lists all active admin-configured sellers/marketplaces in the scan intake dropdown", () => {
+    mockIntake.returnPolicies = [
+      { id: "p1", sellerName: "Flipkart", category: null, returnWindowDays: 7, isNonReturnable: false, notes: null, isActive: true },
+      { id: "p2", sellerName: "Flipkart", category: "Apparel & Accessories", returnWindowDays: 10, isNonReturnable: false, notes: null, isActive: true },
+      { id: "p3", sellerName: "Amazon.in", category: "Smartphones & Electronics", returnWindowDays: 7, isNonReturnable: false, notes: null, isActive: true },
+      { id: "p4", sellerName: "Meesho", category: null, returnWindowDays: 7, isNonReturnable: false, notes: null, isActive: true },
+      { id: "p5", sellerName: "DisabledStore", category: "DisabledCat", returnWindowDays: 7, isNonReturnable: false, notes: null, isActive: false },
+    ] as never;
+    mockIntake.detailsOpen = true;
+    renderWithProviders(<StaffScanDetailsScreen />);
+    fireEvent.press(screen.getByLabelText("Seller / Marketplace"));
+    expect(screen.getByText("Amazon.in")).toBeTruthy();
+    expect(screen.getByText("Meesho")).toBeTruthy();
+    expect(screen.queryByText("DisabledStore")).toBeNull();
+    fireEvent.press(screen.getByText("Amazon.in"));
+    expect(mockIntake.setSellerName).toHaveBeenCalledWith("Amazon.in");
+
+    fireEvent.press(screen.getByLabelText("Category"));
+    expect(screen.getByText("Apparel & Accessories")).toBeTruthy();
+    expect(screen.queryByText("DisabledCat")).toBeNull();
+    fireEvent.press(screen.getByText("Apparel & Accessories"));
+    expect(mockIntake.setCategory).toHaveBeenCalledWith("Apparel & Accessories");
+    mockIntake.detailsOpen = false;
+    mockIntake.returnPolicies = [];
   });
 
   it("shows refusal alert banner on scan details when vacation hold blocks parcel intake", () => {

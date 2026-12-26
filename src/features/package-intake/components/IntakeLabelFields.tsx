@@ -1,10 +1,13 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
+import { IntakeOptionDropdown } from "@/features/package-intake/components/IntakeOptionDropdown";
 import { colors } from "@/shared/theme/colors";
 
 type Props = {
   courier: string;
   sellerName?: string;
   sellerSuggestions?: string[];
+  sellersLoading?: boolean;
+  onRefreshSellers?: () => void;
   awb: string;
   name: string;
   tower: string;
@@ -21,6 +24,8 @@ export function IntakeLabelFields({
   courier,
   sellerName = "",
   sellerSuggestions = [],
+  sellersLoading = false,
+  onRefreshSellers,
   awb,
   name,
   tower,
@@ -48,31 +53,22 @@ export function IntakeLabelFields({
       {onSellerNameChange ? (
         <>
           <Text style={styles.label}>Seller / Marketplace</Text>
-          <TextInput
+          <IntakeOptionDropdown
+            label="Seller / Marketplace"
             value={sellerName}
-            onChangeText={onSellerNameChange}
-            autoCapitalize="words"
-            autoCorrect={false}
-            placeholder="e.g. Amazon.in, Flipkart, Meesho"
-            placeholderTextColor="#9CA3AF"
-            style={styles.input}
+            options={sellerSuggestions}
+            placeholder="Select seller / marketplace"
+            searchPlaceholder="Search seller / marketplace…"
+            customPlaceholder="Enter custom seller / marketplace name"
+            loadingText="Loading configured sellers / marketplaces…"
+            emptyText="No sellers configured in Admin portal yet."
+            emptySearchText="No matching seller / marketplace."
+            refreshLabel="Refresh marketplaces"
+            closeLabel="Close marketplace picker"
+            loading={sellersLoading}
+            onChange={onSellerNameChange}
+            onRefresh={onRefreshSellers}
           />
-          {sellerSuggestions.length > 0 ? (
-            <View style={styles.chips}>
-              {sellerSuggestions.map((seller) => {
-                const active = sellerName.trim().toLowerCase() === seller.toLowerCase();
-                return (
-                  <Pressable
-                    key={seller}
-                    style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => onSellerNameChange(seller)}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{seller}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
         </>
       ) : null}
 
@@ -147,16 +143,4 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", gap: 10 },
   half: { flex: 1 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
-  chip: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontSize: 11, fontWeight: "700", color: colors.primary },
-  chipTextActive: { color: "#fff" },
 });

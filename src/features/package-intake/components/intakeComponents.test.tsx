@@ -236,6 +236,96 @@ describe("intake components", () => {
     expect(screen.getByDisplayValue("Amazon")).toBeTruthy();
   });
 
+  it("lets staff pick an admin-configured seller/marketplace from the dropdown or enter Other", () => {
+    const onSellerChange = jest.fn();
+    const onRefreshSellers = jest.fn();
+    renderWithProviders(
+      <IntakeLabelFields
+        courier="BlueDart"
+        sellerName=""
+        sellerSuggestions={["Amazon.in", "Flipkart", "Meesho", "Myntra"]}
+        onRefreshSellers={onRefreshSellers}
+        awb="AWB123456"
+        name="Asha"
+        tower="A"
+        flat="101"
+        onCourierChange={jest.fn()}
+        onSellerNameChange={onSellerChange}
+        onAwbChange={jest.fn()}
+        onNameChange={jest.fn()}
+        onTowerChange={jest.fn()}
+        onFlatChange={jest.fn()}
+      />,
+    );
+
+    fireEvent.press(screen.getByLabelText("Seller / Marketplace"));
+    expect(screen.getByText("Amazon.in")).toBeTruthy();
+    expect(screen.getByText("Flipkart")).toBeTruthy();
+    expect(screen.getByText("Meesho")).toBeTruthy();
+    expect(screen.getByText("Myntra")).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText("Refresh marketplaces"));
+    expect(onRefreshSellers).toHaveBeenCalled();
+
+    fireEvent.press(screen.getByText("Myntra"));
+    expect(onSellerChange).toHaveBeenCalledWith("Myntra");
+
+    fireEvent.press(screen.getByLabelText("Seller / Marketplace"));
+    fireEvent.press(screen.getByText("Other (enter manually)"));
+    fireEvent.changeText(
+      screen.getByPlaceholderText("Enter custom seller / marketplace name"),
+      "Nykaa",
+    );
+    expect(onSellerChange).toHaveBeenCalledWith("Nykaa");
+  });
+
+  it("lets staff pick an admin-configured category from the dropdown or enter Other", () => {
+    const onCategoryChange = jest.fn();
+    const onRefreshCategories = jest.fn();
+    renderWithProviders(
+      <PackageDetailsPanel
+        open
+        onOpenChange={jest.fn()}
+        weight=""
+        length=""
+        width=""
+        height=""
+        category=""
+        categorySuggestions={["Apparel & Accessories", "Smartphones & Electronics"]}
+        onRefreshCategories={onRefreshCategories}
+        isColdStorage={false}
+        isCod={false}
+        codAmount=""
+        onWeightChange={jest.fn()}
+        onLengthChange={jest.fn()}
+        onWidthChange={jest.fn()}
+        onHeightChange={jest.fn()}
+        onCategoryChange={onCategoryChange}
+        onColdStorageChange={jest.fn()}
+        onCodChange={jest.fn()}
+        onCodAmountChange={jest.fn()}
+      />,
+    );
+
+    fireEvent.press(screen.getByLabelText("Category"));
+    expect(screen.getByText("Apparel & Accessories")).toBeTruthy();
+    expect(screen.getByText("Smartphones & Electronics")).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText("Refresh categories"));
+    expect(onRefreshCategories).toHaveBeenCalled();
+
+    fireEvent.press(screen.getByText("Smartphones & Electronics"));
+    expect(onCategoryChange).toHaveBeenCalledWith("Smartphones & Electronics");
+
+    fireEvent.press(screen.getByLabelText("Category"));
+    fireEvent.press(screen.getByText("Other (enter manually)"));
+    fireEvent.changeText(
+      screen.getByPlaceholderText("Enter custom category"),
+      "Pet Supplies",
+    );
+    expect(onCategoryChange).toHaveBeenCalledWith("Pet Supplies");
+  });
+
   it("renders resident match and search states", () => {
     const onSelect = jest.fn();
     const { rerender } = renderWithProviders(

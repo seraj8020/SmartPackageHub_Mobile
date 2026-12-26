@@ -36,21 +36,35 @@ export function StaffScanDetailsScreen() {
   }, [intake.weight, intake.length, intake.width, intake.height]);
 
   const policies = intake.returnPolicies ?? [];
-  const sellerSuggestions = useMemo(
-    () =>
-      Array.from(new Set(policies.map((item) => item.sellerName)))
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b)),
-    [policies],
-  );
+  const sellerSuggestions = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const item of policies) {
+      if (item.isActive === false) continue;
+      const seller = item.sellerName.trim();
+      if (!seller) continue;
+      const key = seller.toLowerCase();
+      if (!byKey.has(key)) byKey.set(key, seller);
+    }
+    return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
+  }, [policies]);
   const categorySuggestions = useMemo(() => {
+    const activePolicies = policies.filter((item) => item.isActive !== false);
     const selectedSeller = (intake.sellerName ?? "").trim().toLowerCase();
     const scoped = selectedSeller
-      ? policies.filter((item) => item.sellerName.toLowerCase() === selectedSeller)
-      : policies;
-    const source = scoped.length > 0 ? scoped : policies;
-    return Array.from(new Set(source.map((item) => item.category).filter((c): c is string => Boolean(c))))
-      .sort((a, b) => a.localeCompare(b));
+      ? activePolicies.filter((item) => item.sellerName.trim().toLowerCase() === selectedSeller)
+      : activePolicies;
+    const collectCategories = (rows: typeof activePolicies) => {
+      const byKey = new Map<string, string>();
+      for (const item of rows) {
+        const category = (item.category ?? "").trim();
+        if (!category) continue;
+        const key = category.toLowerCase();
+        if (!byKey.has(key)) byKey.set(key, category);
+      }
+      return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
+    };
+    const scopedCategories = collectCategories(scoped);
+    return scopedCategories.length > 0 ? scopedCategories : collectCategories(activePolicies);
   }, [policies, intake.sellerName]);
   const holdCheck = intake.vacationHoldCheck;
 
@@ -86,6 +100,10 @@ export function StaffScanDetailsScreen() {
           courier={intake.courier}
           sellerName={intake.sellerName}
           sellerSuggestions={sellerSuggestions}
+          sellersLoading={intake.returnPoliciesLoading}
+          onRefreshSellers={() => {
+            void intake.refreshReturnPolicies?.();
+          }}
           awb={intake.awb}
           name={intake.name}
           tower={intake.tower}
@@ -107,6 +125,10 @@ export function StaffScanDetailsScreen() {
           height={intake.height}
           category={intake.category}
           categorySuggestions={categorySuggestions}
+          categoriesLoading={intake.returnPoliciesLoading}
+          onRefreshCategories={() => {
+            void intake.refreshReturnPolicies?.();
+          }}
           isColdStorage={intake.isColdStorage}
           isCod={intake.isCod}
           codAmount={intake.codAmount}

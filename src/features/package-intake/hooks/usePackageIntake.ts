@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 import NetInfo from "@react-native-community/netinfo";
 import * as FileSystem from "expo-file-system/legacy";
@@ -63,6 +63,7 @@ export function usePackageIntake(options: {
   const [sellerName, setSellerName] = useState("");
   const [category, setCategory] = useState("");
   const [returnPolicies, setReturnPolicies] = useState<MarketplaceReturnPolicy[]>([]);
+  const [returnPoliciesLoading, setReturnPoliciesLoading] = useState(false);
   const [isColdStorage, setIsColdStorage] = useState(false);
   const [isCod, setIsCod] = useState(false);
   const [codAmount, setCodAmount] = useState("");
@@ -244,17 +245,22 @@ export function usePackageIntake(options: {
     }
   }
 
-  useEffect(() => {
-    let mounted = true;
-    void getMarketplaceReturnPolicies()
-      .then((rows) => {
-        if (mounted) setReturnPolicies(rows);
-      })
-      .catch(() => undefined);
-    return () => {
-      mounted = false;
-    };
+  const refreshReturnPolicies = useCallback(async () => {
+    setReturnPoliciesLoading(true);
+    try {
+      const rows = await getMarketplaceReturnPolicies();
+      if (alive.current) setReturnPolicies(rows);
+    } catch {
+      // Keep last known policies when offline.
+    } finally {
+      if (alive.current) setReturnPoliciesLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    if (flowFocused === false) return;
+    void refreshReturnPolicies();
+  }, [flowFocused, refreshReturnPolicies]);
 
   const vacationHoldCheck = useMemo(
     () =>
@@ -459,6 +465,8 @@ export function usePackageIntake(options: {
     category,
     setCategory,
     returnPolicies,
+    returnPoliciesLoading,
+    refreshReturnPolicies,
     vacationHoldCheck,
     isColdStorage,
     setIsColdStorage,
