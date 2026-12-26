@@ -20,6 +20,7 @@ jest.mock("@react-navigation/native", () => ({
 jest.mock("@/features/package-intake/services/intakeApi", () => ({
   matchResident: jest.fn(async () => ({ status: "missing", matches: [] })),
   searchResidents: jest.fn(async () => []),
+  getIntakeCarriers: jest.fn(async () => []),
   getMarketplaceReturnPolicies: jest.fn(async () => []),
   confirmIntake: jest.fn(),
   linkParcelPhoto: jest.fn(),

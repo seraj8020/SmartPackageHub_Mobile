@@ -1,9 +1,13 @@
+import { useMemo } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { IntakeOptionDropdown } from "@/features/package-intake/components/IntakeOptionDropdown";
 import { colors } from "@/shared/theme/colors";
 
 type Props = {
   courier: string;
+  carriers?: readonly string[];
+  carriersLoading?: boolean;
+  onRefreshCarriers?: () => void;
   sellerName?: string;
   sellerSuggestions?: string[];
   sellersLoading?: boolean;
@@ -22,6 +26,9 @@ type Props = {
 
 export function IntakeLabelFields({
   courier,
+  carriers = [],
+  carriersLoading = false,
+  onRefreshCarriers,
   sellerName = "",
   sellerSuggestions = [],
   sellersLoading = false,
@@ -37,17 +44,37 @@ export function IntakeLabelFields({
   onTowerChange,
   onFlatChange,
 }: Props) {
+  const carrierOptions = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const raw of carriers) {
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.toLowerCase() === "other") continue;
+      const key = trimmed.toLowerCase();
+      if (!byKey.has(key)) byKey.set(key, trimmed);
+    }
+    return Array.from(byKey.values()).sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" }),
+    );
+  }, [carriers]);
+
   return (
     <View style={styles.block}>
       <Text style={styles.label}>Courier (required)</Text>
-      <TextInput
+      <IntakeOptionDropdown
+        label="Courier"
         value={courier}
-        onChangeText={onCourierChange}
-        autoCapitalize="words"
-        autoCorrect={false}
-        placeholder="Type if OCR did not fill"
-        placeholderTextColor="#9CA3AF"
-        style={styles.input}
+        options={carrierOptions}
+        placeholder="Select courier"
+        searchPlaceholder="Search courier…"
+        customPlaceholder="Enter custom courier name"
+        loadingText="Loading configured couriers…"
+        emptyText="No couriers configured in Admin portal yet."
+        emptySearchText="No matching courier."
+        refreshLabel="Refresh couriers"
+        closeLabel="Close courier picker"
+        loading={carriersLoading}
+        onChange={onCourierChange}
+        onRefresh={onRefreshCarriers}
       />
 
       {onSellerNameChange ? (

@@ -3,6 +3,7 @@ import type { CameraView, BarcodeScanningResult } from "expo-camera";
 import { useIsFocused } from "@react-navigation/native";
 import type { ResidentMatch } from "@/features/package-intake/services/intakeApi";
 import { recognizeLabelFromUri } from "@/features/package-intake/services/labelOcr";
+import { resolveCourierForDropdown } from "@/features/package-intake/utils/matchOcrCourier";
 
 type EditedFlags = {
   courier: boolean;
@@ -73,9 +74,13 @@ export function useLabelScanner(options?: {
    * when staff continues to package details.
    */
   flowFocused?: boolean;
+  /** Admin-configured courier names for the society so OCR snaps to the dropdown value. */
+  carriers?: readonly string[];
 }) {
   const routeFocused = useIsFocused();
   const isFocused = options?.flowFocused ?? routeFocused;
+  const carriersRef = useRef<readonly string[]>(options?.carriers ?? []);
+  carriersRef.current = options?.carriers ?? [];
   const cameraRef = useRef<CameraView | null>(null);
   const barcodeRef = useRef("");
   const rawTextRef = useRef("");
@@ -148,8 +153,28 @@ export function useLabelScanner(options?: {
     setCameraEpoch((value) => value + 1);
   }, [isFocused, cameraOn]);
 
+  // If OCR finished before the society's carrier list arrived, snap the unedited
+  // OCR courier onto the matching Admin-configured dropdown option once loaded.
+  useEffect(() => {
+    if (edited.current.courier) return;
+    const configured = options?.carriers ?? [];
+    if (configured.length === 0) return;
+    const currentAwb = barcodeRef.current || awb;
+    if (!rawTextRef.current && !courier.trim() && !currentAwb.trim()) return;
+    const resolved = resolveCourierForDropdown({
+      ocrText: rawTextRef.current,
+      parsedCourier: courier,
+      awb: currentAwb,
+      carriers: configured,
+    });
+    if (resolved && resolved !== courier) {
+      setCourier(resolved);
+    }
+  }, [options?.carriers, courier, awb]);
+
   const setCourierEdited = useCallback((value: string) => {
-    edited.current.courier = true;
+    // Clearing courier lets a fresh OCR read fill it again.
+    edited.current.courier = value.trim().length > 0;
     setCourier(value);
   }, []);
   const setAwbEdited = useCallback((value: string) => {
@@ -318,10 +343,11 @@ export function useLabelScanner(options?: {
     setError(null);
     let labelUri: string | null = null;
     try {
-      // Fast still for OCR only. skipProcessing avoids long native encode stalls.
+      // Local-only still for on-device ML Kit (never uploaded). Higher quality
+      // preserves small thermal print near barcodes such as "COURIER: Delhivery".
       const photo = await withTimeout(
         camera.takePictureAsync({
-          quality: 0.65,
+          quality: 0.85,
           skipProcessing: true,
           shutterSound: false,
         }),
@@ -381,7 +407,16 @@ export function useLabelScanner(options?: {
       ocrSupported.current = true;
       rawTextRef.current = ocr.text;
       const { parsed } = ocr;
-      if (!edited.current.courier && parsed.courier) setCourier(parsed.courier);
+      const resolvedCourier = resolveCourierForDropdown({
+        ocrText: ocr.text,
+        parsedCourier: parsed.courier,
+        awb: barcodeRef.current || parsed.awb,
+        carriers: carriersRef.current,
+      });
+      console.log(
+        `[labelOcr] courier match: parsed=${parsed.courier} resolved=${resolvedCourier} carriers=[${carriersRef.current.join(", ")}]`,
+      );
+      if (!edited.current.courier && resolvedCourier) setCourier(resolvedCourier);
       if (!edited.current.awb && parsed.awb) {
         setAwb((prev) => {
           if (!prev.trim()) return parsed.awb!;
@@ -403,7 +438,7 @@ export function useLabelScanner(options?: {
         setPackageDetailsHint(true);
       }
       const filled = [
-        parsed.courier,
+        resolvedCourier,
         parsed.awb,
         parsed.recipientName,
         parsed.tower,

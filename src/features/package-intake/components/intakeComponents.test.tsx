@@ -222,6 +222,7 @@ describe("intake components", () => {
     renderWithProviders(
       <IntakeLabelFields
         courier="Amazon"
+        carriers={["Amazon", "Delhivery"]}
         awb="AWB1"
         name="Asha"
         tower="A"
@@ -233,7 +234,47 @@ describe("intake components", () => {
         onFlatChange={jest.fn()}
       />,
     );
-    expect(screen.getByDisplayValue("Amazon")).toBeTruthy();
+    expect(screen.getByText("Amazon")).toBeTruthy();
+  });
+
+  it("lets staff pick an admin-configured courier from the dropdown or enter Other", () => {
+    const onCourierChange = jest.fn();
+    const onRefreshCarriers = jest.fn();
+    renderWithProviders(
+      <IntakeLabelFields
+        courier=""
+        carriers={["Blue Dart Express", "Delhivery", "DTDC", "Other"]}
+        onRefreshCarriers={onRefreshCarriers}
+        awb="AWB123456"
+        name="Asha"
+        tower="A"
+        flat="101"
+        onCourierChange={onCourierChange}
+        onAwbChange={jest.fn()}
+        onNameChange={jest.fn()}
+        onTowerChange={jest.fn()}
+        onFlatChange={jest.fn()}
+      />,
+    );
+
+    fireEvent.press(screen.getByLabelText("Courier"));
+    expect(screen.getByText("Blue Dart Express")).toBeTruthy();
+    expect(screen.getByText("Delhivery")).toBeTruthy();
+    expect(screen.getByText("DTDC")).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText("Refresh couriers"));
+    expect(onRefreshCarriers).toHaveBeenCalled();
+
+    fireEvent.press(screen.getByText("Blue Dart Express"));
+    expect(onCourierChange).toHaveBeenCalledWith("Blue Dart Express");
+
+    fireEvent.press(screen.getByLabelText("Courier"));
+    fireEvent.press(screen.getByText("Other (enter manually)"));
+    fireEvent.changeText(
+      screen.getByPlaceholderText("Enter custom courier name"),
+      "Shree Maruti",
+    );
+    expect(onCourierChange).toHaveBeenCalledWith("Shree Maruti");
   });
 
   it("lets staff pick an admin-configured seller/marketplace from the dropdown or enter Other", () => {

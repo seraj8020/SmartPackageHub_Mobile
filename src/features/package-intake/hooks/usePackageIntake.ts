@@ -4,6 +4,7 @@ import NetInfo from "@react-native-community/netinfo";
 import * as FileSystem from "expo-file-system/legacy";
 import {
   confirmIntake,
+  getIntakeCarriers,
   getMarketplaceReturnPolicies,
   linkParcelPhoto,
   uploadDamagePhoto,
@@ -49,7 +50,10 @@ export function usePackageIntake(options: {
   const requestId = useRef(createClientId());
   const loginName = (defaultStaffName ?? "").trim();
 
-  const scanner = useLabelScanner({ flowFocused });
+  const [carriers, setCarriers] = useState<string[]>([]);
+  const [carriersLoading, setCarriersLoading] = useState(false);
+
+  const scanner = useLabelScanner({ flowFocused, carriers });
   const matching = useResidentMatching({
     alive,
     manualPick,
@@ -245,6 +249,19 @@ export function usePackageIntake(options: {
     }
   }
 
+  const refreshCarriers = useCallback(async () => {
+    setCarriersLoading(true);
+    try {
+      const rows = await getIntakeCarriers(societyId || undefined);
+      const configured = rows.filter((item) => item.trim().toLowerCase() !== "other");
+      if (alive.current) setCarriers(configured);
+    } catch {
+      // Keep last known carriers when offline.
+    } finally {
+      if (alive.current) setCarriersLoading(false);
+    }
+  }, [societyId]);
+
   const refreshReturnPolicies = useCallback(async () => {
     setReturnPoliciesLoading(true);
     try {
@@ -259,8 +276,9 @@ export function usePackageIntake(options: {
 
   useEffect(() => {
     if (flowFocused === false) return;
+    void refreshCarriers();
     void refreshReturnPolicies();
-  }, [flowFocused, refreshReturnPolicies]);
+  }, [flowFocused, refreshCarriers, refreshReturnPolicies]);
 
   const vacationHoldCheck = useMemo(
     () =>
@@ -462,6 +480,9 @@ export function usePackageIntake(options: {
     setDetailsOpen,
     sellerName,
     setSellerName,
+    carriers,
+    carriersLoading,
+    refreshCarriers,
     category,
     setCategory,
     returnPolicies,

@@ -98,6 +98,11 @@ export function StaffScanDetailsScreen() {
       >
         <IntakeLabelFields
           courier={intake.courier}
+          carriers={intake.carriers}
+          carriersLoading={intake.carriersLoading}
+          onRefreshCarriers={() => {
+            void intake.refreshCarriers?.();
+          }}
           sellerName={intake.sellerName}
           sellerSuggestions={sellerSuggestions}
           sellersLoading={intake.returnPoliciesLoading}
