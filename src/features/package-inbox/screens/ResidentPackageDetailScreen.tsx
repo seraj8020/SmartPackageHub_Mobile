@@ -28,7 +28,11 @@ import {
 import { API, authTokenHeader } from "@/shared/services/apiClient";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
-import { getPackageOverdueInfo } from "@/features/package-inbox/utils/residentPackageStatus";
+import {
+  formatOverdueBadgeDuration,
+  formatOverdueWaitingDuration,
+  getPackageOverdueInfo,
+} from "@/features/package-inbox/utils/residentPackageStatus";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = NativeStackScreenProps<ResidentStackParamList, "PackageDetail">;
@@ -224,12 +228,26 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           <Text style={styles.status}>{current.status ?? "Shelved"}</Text>
           {overdueInfo.isOverdue ? (
             <Text style={styles.overdueBadge}>
-              Overdue · {overdueInfo.overdueDays > 0 ? `${overdueInfo.overdueDays}d` : `${overdueInfo.heldHours}h`}
+              Overdue · {formatOverdueBadgeDuration(overdueInfo)}
             </Text>
           ) : null}
           {current.isDamaged ? <Text style={styles.damaged}>Damaged on arrival</Text> : null}
           {hasCollector ? <Text style={styles.collectorBadge}>Authorized collector</Text> : null}
         </View>
+        {overdueInfo.isOverdue ? (
+          <View style={styles.overdueGuidanceCard} accessibilityRole="alert">
+            <View style={styles.overdueGuidanceHeader}>
+              <Ionicons name="alert-circle" size={18} color="#BE123C" />
+              <Text style={styles.overdueGuidanceTitle}>Overdue for pickup</Text>
+            </View>
+            <Text style={styles.overdueGuidanceDuration}>
+              Waiting at the hub for {formatOverdueWaitingDuration(overdueInfo)}.
+            </Text>
+            <Text style={styles.overdueGuidanceBody}>
+              Collect it from the hub desk or schedule door delivery below.
+            </Text>
+          </View>
+        ) : null}
         {loading ? <ActivityIndicator color={colors.primary} style={styles.loading} /> : null}
 
         {!loading && showArrival ? (
@@ -443,6 +461,37 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     fontSize: 10,
     fontWeight: "700",
+  },
+  overdueGuidanceCard: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+    gap: 4,
+  },
+  overdueGuidanceHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  overdueGuidanceTitle: {
+    color: "#BE123C",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  overdueGuidanceDuration: {
+    color: "#881337",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 17,
+  },
+  overdueGuidanceBody: {
+    color: "#9F1239",
+    fontSize: 12,
+    lineHeight: 17,
   },
   collectorBadge: {
     color: "#047857",

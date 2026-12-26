@@ -9,7 +9,10 @@ import {
 } from "@/features/package-inbox/services/arrivalPhotoHeaders";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
-import { getPackageOverdueInfo } from "@/features/package-inbox/utils/residentPackageStatus";
+import {
+  formatOverdueBadgeDuration,
+  getPackageOverdueInfo,
+} from "@/features/package-inbox/utils/residentPackageStatus";
 
 type Props = {
   pkg: HubPackage;
@@ -131,7 +134,7 @@ export function InboxPackageCard({ pkg, residentId, photoHeaders: sharedHeaders,
         <View style={styles.chips}>
           {overdueInfo.isOverdue ? (
             <Text style={styles.overdueChip}>
-              Overdue · {overdueInfo.overdueDays > 0 ? `${overdueInfo.overdueDays}d` : `${overdueInfo.heldHours}h`}
+              Overdue · {formatOverdueBadgeDuration(overdueInfo)}
             </Text>
           ) : null}
           {(pkg.status ?? "Shelved") === "Dispatched" ? (
