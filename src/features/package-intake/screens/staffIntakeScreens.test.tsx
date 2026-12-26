@@ -126,6 +126,9 @@ const mockIntake = {
   reset: jest.fn(),
   receipt: null,
   courier: "Amazon",
+  carriers: ["Amazon", "Blue Dart Express", "Delhivery"],
+  carriersLoading: false,
+  refreshCarriers: jest.fn(async () => undefined),
   sellerName: "Flipkart",
   setSellerName: jest.fn(),
   returnPolicies: [],
@@ -258,6 +261,11 @@ describe("staff intake screens", () => {
     ] as never;
     mockIntake.detailsOpen = true;
     renderWithProviders(<StaffScanDetailsScreen />);
+    fireEvent.press(screen.getByLabelText("Courier"));
+    expect(screen.getByText("Blue Dart Express")).toBeTruthy();
+    fireEvent.press(screen.getByText("Blue Dart Express"));
+    expect(mockIntake.setCourierEdited).toHaveBeenCalledWith("Blue Dart Express");
+
     fireEvent.press(screen.getByLabelText("Seller / Marketplace"));
     expect(screen.getByText("Amazon.in")).toBeTruthy();
     expect(screen.getByText("Meesho")).toBeTruthy();

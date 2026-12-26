@@ -220,8 +220,8 @@ const styles = StyleSheet.create({
   },
   reticleLarge: {
     position: "absolute",
-    width: "78%",
-    height: 140,
+    width: "86%",
+    height: 230,
     borderWidth: 2,
     borderColor: "rgba(14, 165, 233, 0.6)",
     borderRadius: 12,
