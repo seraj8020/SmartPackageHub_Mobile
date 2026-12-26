@@ -126,6 +126,17 @@ const mockIntake = {
   reset: jest.fn(),
   receipt: null,
   courier: "Amazon",
+  sellerName: "Flipkart",
+  setSellerName: jest.fn(),
+  returnPolicies: [],
+  vacationHoldCheck: {
+    hasActiveHold: false,
+    blocked: false,
+    remainingDays: 0,
+    returnWindowDays: 7,
+    isNonReturnable: false,
+    reason: null,
+  },
   damageState: null,
   awb: "AWB1",
   name: "Rehan",
@@ -233,6 +244,31 @@ describe("staff intake screens", () => {
     expect(mockNavigate).toHaveBeenCalledWith("ScanCamera");
     fireEvent.press(screen.getByText("Clear and rescan"));
     expect(mockIntake.reset).toHaveBeenCalled();
+  });
+
+  it("shows refusal alert banner on scan details when vacation hold blocks parcel intake", () => {
+    mockIntake.canConfirm = false;
+    mockIntake.vacationHoldCheck = {
+      hasActiveHold: true,
+      blocked: true,
+      remainingDays: 8,
+      returnWindowDays: 7,
+      isNonReturnable: false,
+      reason:
+        "Do not accept parcel: resident is on vacation hold for 8 more days (until 2027-01-03), which meets or exceeds Flipkart's 7-day return window.",
+    };
+    renderWithProviders(<StaffScanDetailsScreen />);
+    expect(screen.getByText("Do not accept parcel")).toBeTruthy();
+    expect(screen.getByText(/8 more days/)).toBeTruthy();
+    mockIntake.canConfirm = true;
+    mockIntake.vacationHoldCheck = {
+      hasActiveHold: false,
+      blocked: false,
+      remainingDays: 0,
+      returnWindowDays: 7,
+      isNonReturnable: false,
+      reason: null,
+    };
   });
 
   it("shows camera extras, errors, and a saved intake receipt", async () => {

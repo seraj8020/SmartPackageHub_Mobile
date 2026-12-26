@@ -1,13 +1,16 @@
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { colors } from "@/shared/theme/colors";
 
 type Props = {
   courier: string;
+  sellerName?: string;
+  sellerSuggestions?: string[];
   awb: string;
   name: string;
   tower: string;
   flat: string;
   onCourierChange: (value: string) => void;
+  onSellerNameChange?: (value: string) => void;
   onAwbChange: (value: string) => void;
   onNameChange: (value: string) => void;
   onTowerChange: (value: string) => void;
@@ -16,11 +19,14 @@ type Props = {
 
 export function IntakeLabelFields({
   courier,
+  sellerName = "",
+  sellerSuggestions = [],
   awb,
   name,
   tower,
   flat,
   onCourierChange,
+  onSellerNameChange,
   onAwbChange,
   onNameChange,
   onTowerChange,
@@ -38,6 +44,37 @@ export function IntakeLabelFields({
         placeholderTextColor="#9CA3AF"
         style={styles.input}
       />
+
+      {onSellerNameChange ? (
+        <>
+          <Text style={styles.label}>Seller / Marketplace</Text>
+          <TextInput
+            value={sellerName}
+            onChangeText={onSellerNameChange}
+            autoCapitalize="words"
+            autoCorrect={false}
+            placeholder="e.g. Amazon.in, Flipkart, Meesho"
+            placeholderTextColor="#9CA3AF"
+            style={styles.input}
+          />
+          {sellerSuggestions.length > 0 ? (
+            <View style={styles.chips}>
+              {sellerSuggestions.map((seller) => {
+                const active = sellerName.trim().toLowerCase() === seller.toLowerCase();
+                return (
+                  <Pressable
+                    key={seller}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => onSellerNameChange(seller)}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{seller}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </>
+      ) : null}
 
       <Text style={styles.label}>AWB / tracking</Text>
       <TextInput
@@ -110,4 +147,16 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", gap: 10 },
   half: { flex: 1 },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
+  chip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipText: { fontSize: 11, fontWeight: "700", color: colors.primary },
+  chipTextActive: { color: "#fff" },
 });

@@ -9,6 +9,7 @@ type Props = {
   width: string;
   height: string;
   category: string;
+  categorySuggestions?: string[];
   isColdStorage: boolean;
   isCod: boolean;
   codAmount: string;
@@ -33,6 +34,24 @@ export function PackageDetailsPanel(props: Props) {
       {props.open ? (
         <View style={styles.body}>
           <Field label="Category" value={props.category} onChange={props.onCategoryChange} />
+          {props.categorySuggestions && props.categorySuggestions.length > 0 ? (
+            <View style={styles.categoryChips}>
+              {props.categorySuggestions.map((item) => {
+                const active = props.category.trim().toLowerCase() === item.toLowerCase();
+                return (
+                  <Pressable
+                    key={item}
+                    style={[styles.categoryChip, active && styles.categoryChipActive]}
+                    onPress={() => props.onCategoryChange(item)}
+                  >
+                    <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
+                      {item}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
           <View style={styles.row}>
             <HalfField label="Weight kg" value={props.weight} onChange={props.onWeightChange} keyboardType="decimal-pad" />
             <HalfField label="Length cm" value={props.length} onChange={props.onLengthChange} keyboardType="decimal-pad" />
@@ -151,4 +170,16 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   switchLabel: { fontSize: 13, fontWeight: "600", color: colors.text },
+  categoryChips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 },
+  categoryChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: "#F8FAFC",
+  },
+  categoryChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  categoryChipText: { fontSize: 10, fontWeight: "700", color: colors.primary },
+  categoryChipTextActive: { color: "#fff" },
 });

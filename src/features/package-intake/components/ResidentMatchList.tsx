@@ -37,12 +37,18 @@ export function ResidentMatchList({ match, onSelect }: Props) {
   }
 
   if (match.status === "matched") {
+    const hold = match.resident.activeVacationHold;
     return (
       <View style={[styles.box, styles.ok]}>
         <Text style={styles.okTitle}>Matched</Text>
         <Text style={styles.okBody}>
           {match.resident.name} · {match.resident.unit}
         </Text>
+        {hold ? (
+          <Text style={styles.holdBadge}>
+            Vacation hold active · {hold.remainingDays} {hold.remainingDays === 1 ? "day" : "days"} remaining
+          </Text>
+        ) : null}
       </View>
     );
   }
@@ -58,7 +64,12 @@ export function ResidentMatchList({ match, onSelect }: Props) {
             onPress={() => onSelect(resident)}
           >
             <Text style={styles.hitName}>{resident.name}</Text>
-            <Text style={styles.hitUnit}>{resident.unit}</Text>
+            <Text style={styles.hitUnit}>
+              {resident.unit}
+              {resident.activeVacationHold
+                ? ` · Vacation hold (${resident.activeVacationHold.remainingDays}d left)`
+                : ""}
+            </Text>
           </Pressable>
         ))}
       </View>
@@ -87,6 +98,17 @@ const styles = StyleSheet.create({
   ok: { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" },
   okTitle: { fontSize: 11, fontWeight: "800", color: "#047857", textTransform: "uppercase" },
   okBody: { fontSize: 13, fontWeight: "600", color: colors.text },
+  holdBadge: {
+    alignSelf: "flex-start",
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#92400E",
+    backgroundColor: "#FEF3C7",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    overflow: "hidden",
+  },
   hit: {
     paddingVertical: 10,
     borderTopWidth: StyleSheet.hairlineWidth,

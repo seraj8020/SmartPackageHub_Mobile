@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
 import NetInfo from "@react-native-community/netinfo";
 import * as FileSystem from "expo-file-system/legacy";
 import {
   confirmIntake,
+  getMarketplaceReturnPolicies,
   linkParcelPhoto,
   uploadDamagePhoto,
   uploadParcelPhoto,
   type ConfirmIntakeResult,
   type ResidentMatch,
 } from "@/features/package-intake/services/intakeApi";
+import {
+  evaluateVacationHoldIntake,
+  type MarketplaceReturnPolicy,
+} from "@/features/package-intake/utils/vacationHoldReturnGuard";
 import {
   DEFAULT_INTAKE_HEIGHT_CM,
   DEFAULT_INTAKE_LENGTH_CM,
@@ -55,7 +60,9 @@ export function usePackageIntake(options: {
   });
 
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [sellerName, setSellerName] = useState("");
   const [category, setCategory] = useState("");
+  const [returnPolicies, setReturnPolicies] = useState<MarketplaceReturnPolicy[]>([]);
   const [isColdStorage, setIsColdStorage] = useState(false);
   const [isCod, setIsCod] = useState(false);
   const [codAmount, setCodAmount] = useState("");
@@ -237,6 +244,29 @@ export function usePackageIntake(options: {
     }
   }
 
+  useEffect(() => {
+    let mounted = true;
+    void getMarketplaceReturnPolicies()
+      .then((rows) => {
+        if (mounted) setReturnPolicies(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const vacationHoldCheck = useMemo(
+    () =>
+      evaluateVacationHoldIntake(
+        matching.selected?.activeVacationHold ?? null,
+        sellerName,
+        category,
+        returnPolicies,
+      ),
+    [matching.selected?.activeVacationHold, sellerName, category, returnPolicies],
+  );
+
   async function confirm() {
     setBusy(true);
     scanner.setError(null);
@@ -246,6 +276,15 @@ export function usePackageIntake(options: {
     const courier = scanner.courier.trim();
     if (!courier) {
       scanner.setError("Courier is required. Enter the courier name if OCR did not fill it.");
+      setBusy(false);
+      return;
+    }
+
+    if (vacationHoldCheck.blocked) {
+      scanner.setError(
+        vacationHoldCheck.reason ??
+          "Parcel cannot be accepted while resident's vacation hold meets or exceeds the seller return window.",
+      );
       setBusy(false);
       return;
     }
@@ -293,6 +332,7 @@ export function usePackageIntake(options: {
         damageNote: damageNote.trim() || undefined,
         matchStatus: matching.selected ? matching.matchMode : "missing",
         category: category.trim() || undefined,
+        sellerName: sellerName.trim() || undefined,
         isColdStorage,
         weight: parsePositiveNumber(scanner.weight) ?? DEFAULT_INTAKE_WEIGHT_KG,
         length: parsePositiveNumber(scanner.length) ?? DEFAULT_INTAKE_LENGTH_CM,
@@ -380,6 +420,7 @@ export function usePackageIntake(options: {
     scanner.resetScanner({ keepCamera: true });
     matching.resetMatching();
     setDetailsOpen(false);
+    setSellerName("");
     setCategory("");
     setIsColdStorage(false);
     setIsCod(false);
@@ -399,6 +440,7 @@ export function usePackageIntake(options: {
     scanner.courier.trim().length >= 2 &&
     !matching.ambiguous &&
     (Boolean(matching.selected) || scanner.flat.trim().length >= 2) &&
+    !vacationHoldCheck.blocked &&
     !busy;
 
   return {
@@ -412,8 +454,12 @@ export function usePackageIntake(options: {
     chooseResident,
     detailsOpen,
     setDetailsOpen,
+    sellerName,
+    setSellerName,
     category,
     setCategory,
+    returnPolicies,
+    vacationHoldCheck,
     isColdStorage,
     setIsColdStorage,
     weight: scanner.weight,

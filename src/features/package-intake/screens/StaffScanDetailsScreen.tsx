@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -35,6 +35,25 @@ export function StaffScanDetailsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- open when OCR values appear
   }, [intake.weight, intake.length, intake.width, intake.height]);
 
+  const policies = intake.returnPolicies ?? [];
+  const sellerSuggestions = useMemo(
+    () =>
+      Array.from(new Set(policies.map((item) => item.sellerName)))
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b)),
+    [policies],
+  );
+  const categorySuggestions = useMemo(() => {
+    const selectedSeller = (intake.sellerName ?? "").trim().toLowerCase();
+    const scoped = selectedSeller
+      ? policies.filter((item) => item.sellerName.toLowerCase() === selectedSeller)
+      : policies;
+    const source = scoped.length > 0 ? scoped : policies;
+    return Array.from(new Set(source.map((item) => item.category).filter((c): c is string => Boolean(c))))
+      .sort((a, b) => a.localeCompare(b));
+  }, [policies, intake.sellerName]);
+  const holdCheck = intake.vacationHoldCheck;
+
   if (intake.receipt) {
     return (
       <View style={styles.root}>
@@ -65,11 +84,14 @@ export function StaffScanDetailsScreen() {
       >
         <IntakeLabelFields
           courier={intake.courier}
+          sellerName={intake.sellerName}
+          sellerSuggestions={sellerSuggestions}
           awb={intake.awb}
           name={intake.name}
           tower={intake.tower}
           flat={intake.flat}
           onCourierChange={intake.setCourierEdited}
+          onSellerNameChange={intake.setSellerName}
           onAwbChange={intake.setAwbEdited}
           onNameChange={intake.setNameEdited}
           onTowerChange={intake.setTowerEdited}
@@ -84,6 +106,7 @@ export function StaffScanDetailsScreen() {
           width={intake.width}
           height={intake.height}
           category={intake.category}
+          categorySuggestions={categorySuggestions}
           isColdStorage={intake.isColdStorage}
           isCod={intake.isCod}
           codAmount={intake.codAmount}
@@ -132,6 +155,21 @@ export function StaffScanDetailsScreen() {
             No parcel photo yet — go back to camera and tap Snap parcel (OCR re-read is not a parcel photo)
           </Text>
         )}
+
+        {holdCheck?.blocked && holdCheck.reason ? (
+          <View style={styles.holdBlockedBox} accessibilityRole="alert">
+            <Text style={styles.holdBlockedTitle}>Do not accept parcel</Text>
+            <Text style={styles.holdBlockedText}>{holdCheck.reason}</Text>
+          </View>
+        ) : holdCheck?.hasActiveHold ? (
+          <View style={styles.holdAllowedBox}>
+            <Text style={styles.holdAllowedText}>
+              {holdCheck.isNonReturnable
+                ? `Vacation hold active (${holdCheck.remainingDays}d left) · Accepted (non-returnable category).`
+                : `Vacation hold active (${holdCheck.remainingDays}d left) · Accepted (under ${holdCheck.returnWindowDays}-day return window).`}
+            </Text>
+          </View>
+        ) : null}
 
         {intake.error ? (
           <View style={styles.errorBox}>
@@ -220,6 +258,26 @@ const styles = StyleSheet.create({
     borderColor: "#FECACA",
   },
   errorText: { fontSize: 12, color: colors.danger },
+  holdBlockedBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+    gap: 4,
+  },
+  holdBlockedTitle: { fontSize: 13, fontWeight: "800", color: "#BE123C" },
+  holdBlockedText: { fontSize: 12, color: "#881337", lineHeight: 17 },
+  holdAllowedBox: {
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  holdAllowedText: { fontSize: 12, fontWeight: "600", color: "#92400E", lineHeight: 17 },
   confirm: {
     marginTop: 12,
     backgroundColor: "#10B981",
