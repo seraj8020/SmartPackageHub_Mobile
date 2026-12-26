@@ -96,6 +96,9 @@ function VacationHoldBody({ residentId, societyId, towerWing, flatNumber, topIns
               placeholder="Pick end date"
             />
             <Text style={styles.help}>Use the calendar to pick dates. Start cannot be before today, and end must be after start. Overlapping active holds are not allowed.</Text>
+            <Text style={styles.policyNote}>
+              Parcels will not be accepted at the hub if your remaining vacation hold equals or exceeds the seller/marketplace return window (default 7 days; non-returnable categories are still accepted).
+            </Text>
           </View>
 
           {error ? <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View> : null}
@@ -130,6 +133,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: "rgba(0,0,0,0.06)", borderRadius: 16, padding: 14 },
   dateGap: { height: 14 },
   help: { marginTop: 14, color: "#6B7280", fontSize: 11, lineHeight: 17 },
+  policyNote: { marginTop: 8, color: "#92400E", backgroundColor: "#FFFBEB", borderRadius: 10, padding: 10, fontSize: 11, lineHeight: 16, fontWeight: "600" },
   errorBox: { borderWidth: 1, borderColor: "#FECACA", backgroundColor: "#FEF2F2", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   errorText: { color: "#B91C1C", fontSize: 12 },
   successBox: { borderWidth: 1, borderColor: "#A7F3D0", backgroundColor: "#ECFDF5", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },

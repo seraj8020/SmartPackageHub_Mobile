@@ -21,6 +21,10 @@ jest.mock("@/features/package-returns/services/packageReturnApi", () => ({
   uploadReturnPhoto: jest.fn(),
 }));
 
+jest.mock("@/features/delivery-slots/services/deliverySlotApi", () => ({
+  getDeliverySlotAvailability: jest.fn(async () => ({ date: "2026-12-27", windows: [] })),
+}));
+
 jest.mock("@/shared/utils/compressImageForUpload", () => ({
   deleteTemporaryUploadFile: jest.fn(async () => undefined),
   prepareReturnPhotoForUpload: jest.fn(async (uri: string) => ({ uri, isTemporaryUploadFile: false })),
@@ -237,6 +241,52 @@ describe("resident return screens", () => {
     await waitFor(() =>
       expect(screen.getByText("Could not open your photo library. Please try again.")).toBeTruthy(),
     );
+  });
+
+  it("lets resident choose a preferred pickup time window and shows it on confirmation", async () => {
+    returnApi.requestPackageReturn.mockResolvedValue({ id: "ret-2" });
+    const props = navProps({
+      route: { params: { packageId: "pkg-2", packageLabel: "PKG002" } },
+    });
+    renderWithProviders(<ResidentReturnRequestScreen {...(props as never)} />);
+    await waitFor(() => expect(screen.getByText("Preferred pickup time (optional)")).toBeTruthy());
+
+    fireEvent.press(screen.getByText("Tomorrow"));
+    fireEvent.press(screen.getByLabelText("Pickup window Tomorrow 9 AM – 12 PM"));
+    fireEvent.press(screen.getByText("Submit return request"));
+
+    await waitFor(() =>
+      expect(returnApi.requestPackageReturn).toHaveBeenCalledWith(
+        "pkg-2",
+        residentSession.residentId,
+        "DamagedInside",
+        undefined,
+        expect.objectContaining({
+          label: expect.stringContaining("9 AM - 12 PM"),
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(props.navigation.replace).toHaveBeenCalledWith(
+        "ReturnRequested",
+        expect.objectContaining({
+          packageLabel: "PKG002",
+          pickupWindowLabel: expect.stringContaining("9 AM – 12 PM"),
+        }),
+      ),
+    );
+
+    const confirmProps = navProps({
+      route: {
+        params: {
+          packageLabel: "PKG002",
+          pickupWindowLabel: "Tomorrow · 9 AM – 12 PM",
+        },
+      },
+    });
+    renderWithProviders(<ResidentReturnRequestedScreen {...(confirmProps as never)} />);
+    expect(screen.getByText("Pickup time")).toBeTruthy();
+    expect(screen.getByText("Tomorrow · 9 AM – 12 PM")).toBeTruthy();
   });
 });
 

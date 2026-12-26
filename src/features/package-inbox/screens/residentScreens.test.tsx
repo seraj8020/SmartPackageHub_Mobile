@@ -278,6 +278,9 @@ describe("resident screens", () => {
     packageApi.getResidentPackageDetail.mockResolvedValue(
       hubPackage({
         status: "Shelved",
+        isOverdue: true,
+        heldHours: 30,
+        overdueDays: 1,
         authorizedCollectorName: "Asha",
         authorizedCollectorPhone: "999",
         authorizedCollectorNote: "ID required",
@@ -295,10 +298,80 @@ describe("resident screens", () => {
     const props = navProps({ route: { params: { pkg: hubPackage() } } });
     renderWithProviders(<ResidentPackageDetailScreen {...(props as never)} />);
     await waitFor(() => expect(screen.getByText("PKG001")).toBeTruthy());
-    expect(screen.getByText(/Overdue ·/)).toBeTruthy();
+    expect(screen.getByText("Overdue · 1d")).toBeTruthy();
+    expect(screen.getByText("Overdue for pickup")).toBeTruthy();
+    expect(screen.getByText("Waiting at the hub for 1 day 6 hours.")).toBeTruthy();
+    expect(
+      screen.getByText("Collect it from the hub desk or schedule door delivery below."),
+    ).toBeTruthy();
     expect(screen.getByText("Manage authorized collector")).toBeTruthy();
     fireEvent.press(screen.getByText("Change door delivery schedule"));
     expect(mockNavigate).toHaveBeenCalled();
+  });
+
+  it("shows overdue guidance in hours and keeps primary actions available", async () => {
+    const overduePkg = hubPackage({
+      status: "Shelved",
+      isOverdue: true,
+      heldHours: 14,
+      overdueDays: 1,
+    });
+    packageApi.getResidentPackageDetail.mockResolvedValue(overduePkg);
+    renderWithProviders(
+      <ResidentPackageDetailScreen
+        {...(navProps({ route: { params: { pkg: overduePkg } } }) as never)}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Overdue for pickup")).toBeTruthy());
+    expect(screen.getByText("Overdue · 14h")).toBeTruthy();
+    expect(screen.getByText("Waiting at the hub for 14 hours.")).toBeTruthy();
+    expect(
+      screen.getByText("Collect it from the hub desk or schedule door delivery below."),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText("Authorize someone to collect"));
+    expect(mockNavigate).toHaveBeenCalledWith("AuthorizeCollector", { pkg: overduePkg });
+    fireEvent.press(screen.getByText("Schedule door delivery"));
+    expect(mockNavigate).toHaveBeenCalledWith("DeliveryPreference", { pkg: overduePkg });
+  });
+
+  it("hides overdue messaging on non-overdue shelved and dispatched packages", async () => {
+    const now = new Date().toISOString();
+    const freshPkg = hubPackage({
+      status: "Shelved",
+      receivedAt: now,
+      shelfAssignedAtUtc: now,
+      isOverdue: false,
+      heldHours: 2,
+      overdueDays: 0,
+    });
+    packageApi.getResidentPackageDetail.mockResolvedValue(freshPkg);
+    const { unmount } = renderWithProviders(
+      <ResidentPackageDetailScreen
+        {...(navProps({ route: { params: { pkg: freshPkg } } }) as never)}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Schedule door delivery")).toBeTruthy());
+    expect(screen.queryByText(/Overdue ·/)).toBeNull();
+    expect(screen.queryByText("Overdue for pickup")).toBeNull();
+    expect(screen.queryByText(/Waiting at the hub for/)).toBeNull();
+    expect(screen.getByText("Authorize someone to collect")).toBeTruthy();
+    unmount();
+
+    const dispatchedPkg = hubPackage({
+      status: "Dispatched",
+      receivedAt: "2026-12-20T10:00:00Z",
+      shelfAssignedAtUtc: "2026-12-20T10:00:00Z",
+    });
+    packageApi.getResidentPackageDetail.mockResolvedValue(dispatchedPkg);
+    renderWithProviders(
+      <ResidentPackageDetailScreen
+        {...(navProps({ route: { params: { pkg: dispatchedPkg } } }) as never)}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Dispatched")).toBeTruthy());
+    expect(screen.queryByText(/Overdue ·/)).toBeNull();
+    expect(screen.queryByText("Overdue for pickup")).toBeNull();
+    expect(screen.queryByText(/Waiting at the hub for/)).toBeNull();
   });
 
   it("shows delivered package return panel", async () => {
@@ -314,6 +387,7 @@ describe("resident screens", () => {
     );
     await waitFor(() => expect(screen.getByText("Return")).toBeTruthy());
     expect(screen.queryByText(/Overdue ·/)).toBeNull();
+    expect(screen.queryByText("Overdue for pickup")).toBeNull();
   });
 
   it("loads consent settings and reports load errors", async () => {

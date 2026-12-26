@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -18,13 +18,22 @@ import * as ImagePicker from "expo-image-picker";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
-import type { ReturnPhotoUpload } from "@/features/package-returns/models/packageReturn.types";
+import { getDeliverySlotAvailability } from "@/features/delivery-slots/services/deliverySlotApi";
+import type { ReturnPhotoUpload, ReturnPickupWindow } from "@/features/package-returns/models/packageReturn.types";
 import { requestPackageReturn, uploadReturnPhoto } from "@/features/package-returns/services/packageReturnApi";
 import {
   clearReturnRequestDraft,
   getReturnRequestDraft,
   saveReturnRequestDraft,
 } from "@/features/package-returns/services/returnRequestDraftStorage";
+import {
+  buildFallbackPickupWindows,
+  buildReturnPickupDayOptions,
+  formatReturnPickupWindowDisplay,
+  mapAvailabilityToReturnPickupWindows,
+  toReturnPickupWindow,
+  type ReturnPickupSlotOption,
+} from "@/features/package-returns/utils/returnPickupWindows";
 import { colors } from "@/shared/theme/colors";
 import { deleteTemporaryUploadFile, prepareReturnPhotoForUpload } from "@/shared/utils/compressImageForUpload";
 
@@ -49,6 +58,14 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
   const [uploadedPhotos, setUploadedPhotos] = useState<ReturnPhotoUpload[]>([]);
   const [pickingPhotos, setPickingPhotos] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
+  const dayOptions = useMemo(() => buildReturnPickupDayOptions(), []);
+  const [selectedDayIndex, setSelectedDayIndex] = useState(0);
+  const selectedDay = dayOptions[selectedDayIndex] ?? dayOptions[0];
+  const [pickupWindows, setPickupWindows] = useState<ReturnPickupSlotOption[]>(() =>
+    buildFallbackPickupWindows(dayOptions[0].dateOnly),
+  );
+  const [loadingPickupWindows, setLoadingPickupWindows] = useState(false);
+  const [selectedPickupWindow, setSelectedPickupWindow] = useState<ReturnPickupWindow | null>(null);
   const pinchStartDistance = useRef<number | null>(null);
   const pinchStartScale = useRef(1);
 
@@ -91,6 +108,7 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
 
   const saveDraft = useCallback(async (next?: Partial<{
     note: string;
+    pickupWindow: ReturnPickupWindow | null;
     photos: ReturnPhotoUpload[];
     pickerPending: boolean;
   }>) => {
@@ -104,10 +122,11 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
       packageLabel,
       reason: "DamagedInside",
       note: next?.note ?? note,
+      pickupWindow: next && "pickupWindow" in next ? next.pickupWindow : selectedPickupWindow,
       photos: next?.photos ?? photos,
       pickerPending: next?.pickerPending ?? previous?.pickerPending ?? false,
     }).catch(() => undefined);
-  }, [note, packageId, packageLabel, photos]);
+  }, [note, packageId, packageLabel, photos, selectedPickupWindow]);
 
   const addAssets = useCallback(async (assets: ImagePicker.ImagePickerAsset[]) => {
     const remaining = MAX_PHOTOS - photos.length - pendingPhotos.length;
@@ -167,16 +186,48 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
       if (!active) return;
       if (draft?.packageId === packageId) {
         setNote(draft.note || "");
+        if (draft.pickupWindow?.windowStart && draft.pickupWindow?.windowEnd) {
+          setSelectedPickupWindow(draft.pickupWindow);
+          const draftDate = draft.pickupWindow.windowStart.slice(0, 10);
+          const dayIdx = dayOptions.findIndex((day) => day.dateOnly === draftDate);
+          if (dayIdx >= 0) setSelectedDayIndex(dayIdx);
+        }
         setPhotos((draft.photos || []).slice(0, MAX_PHOTOS));
       }
       setDraftLoaded(true);
     });
     return () => { active = false; };
-  }, [packageId]);
+  }, [dayOptions, packageId]);
+
+  useEffect(() => {
+    let active = true;
+    const fallback = buildFallbackPickupWindows(selectedDay.dateOnly);
+    setPickupWindows(fallback);
+    setLoadingPickupWindows(true);
+    void getResidentSession()
+      .then((session) => {
+        if (!active) return null;
+        if (!session?.societyId) return null;
+        return getDeliverySlotAvailability(session.societyId, selectedDay.dateOnly);
+      })
+      .then((availability) => {
+        if (!active) return;
+        if (availability?.windows?.length) {
+          setPickupWindows(mapAvailabilityToReturnPickupWindows(availability.windows));
+        }
+      })
+      .catch(() => {
+        // Keep built-in fallback windows when availability endpoint is offline.
+      })
+      .finally(() => {
+        if (active) setLoadingPickupWindows(false);
+      });
+    return () => { active = false; };
+  }, [selectedDay.dateOnly]);
 
   useEffect(() => {
     if (draftLoaded) void saveDraft();
-  }, [draftLoaded, note, photos, saveDraft]);
+  }, [draftLoaded, note, photos, selectedPickupWindow, saveDraft]);
 
   async function choosePhotos() {
     if (photoCount >= MAX_PHOTOS || pickingPhotos || isPreparingPhotos) return;
@@ -246,9 +297,17 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     const temporaryPhotoUris = uploadedPhotosList
       .filter((photo) => photo.isTemporaryUploadFile)
       .map((photo) => photo.uri);
+    const pickupDisplay = selectedPickupWindow
+      ? formatReturnPickupWindowDisplay({
+          pickupWindowStartUtc: selectedPickupWindow.windowStart,
+          pickupWindowEndUtc: selectedPickupWindow.windowEnd,
+          pickupWindowLabel: selectedPickupWindow.label,
+        }) || selectedPickupWindow.label
+      : undefined;
     navigation.replace("ReturnRequested", {
       packageLabel,
       ...(note.trim() ? { note: note.trim() } : {}),
+      ...(pickupDisplay ? { pickupWindowLabel: pickupDisplay } : {}),
       ...(uploadedPhotosList.length ? { photoUris: uploadedPhotosList.map((photo) => photo.uri) } : {}),
       ...(temporaryPhotoUris.length ? { temporaryPhotoUris } : {}),
       ...(photoUploadError ? { photoUploadError } : {}),
@@ -317,7 +376,20 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
     try {
       const session = await getResidentSession();
       if (!session) throw new Error("Your session has expired. Please sign in again.");
-      const response = await requestPackageReturn(packageId, session.residentId, "DamagedInside", trimmedNote || undefined);
+      const response = selectedPickupWindow
+        ? await requestPackageReturn(
+            packageId,
+            session.residentId,
+            "DamagedInside",
+            trimmedNote || undefined,
+            selectedPickupWindow,
+          )
+        : await requestPackageReturn(
+            packageId,
+            session.residentId,
+            "DamagedInside",
+            trimmedNote || undefined,
+          );
       if (!photos.length) { finish(); return; }
       if (!response.id) throw new Error("Return request was created, but its ID was not returned for photo upload.");
       setReturnId(response.id);
@@ -338,6 +410,98 @@ export function ResidentReturnRequestScreen({ navigation, route }: Props) {
         <View style={styles.packageCard}>
           <Text style={styles.packageLabel}>Return package</Text>
           <Text style={styles.packageValue} numberOfLines={2}>{packageLabel}</Text>
+        </View>
+
+        <View style={styles.pickupSection}>
+          <View style={styles.pickupHeader}>
+            <Text style={styles.sectionTitle}>Preferred pickup time (optional)</Text>
+            {selectedPickupWindow ? (
+              <Pressable
+                onPress={() => {
+                  setSelectedPickupWindow(null);
+                  if (error) setError(null);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Clear pickup time"
+              >
+                <Text style={styles.clearPickupText}>Clear</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          <Text style={styles.pickupHelp}>
+            Choose when staff should come to your flat to collect the parcel for return.
+          </Text>
+          <View style={styles.dayRow}>
+            {dayOptions.map((day, index) => {
+              const active = index === selectedDayIndex;
+              return (
+                <Pressable
+                  key={day.dateOnly}
+                  onPress={() => setSelectedDayIndex(index)}
+                  style={[styles.dayTab, active && styles.dayTabActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.dayTabText, active && styles.dayTabTextActive]}>
+                    {day.tabLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.windowList}>
+            {pickupWindows.map((slot) => {
+              const selected =
+                selectedPickupWindow?.windowStart === slot.windowStart &&
+                selectedPickupWindow?.windowEnd === slot.windowEnd;
+              const disabled = slot.isPast && !selected;
+              return (
+                <Pressable
+                  key={`${slot.windowStart}-${slot.windowEnd}`}
+                  disabled={disabled}
+                  onPress={() => {
+                    setSelectedPickupWindow((current) =>
+                      current?.windowStart === slot.windowStart &&
+                      current?.windowEnd === slot.windowEnd
+                        ? null
+                        : toReturnPickupWindow(selectedDay, slot),
+                    );
+                    if (error) setError(null);
+                  }}
+                  style={[
+                    styles.windowRow,
+                    disabled && styles.windowRowDisabled,
+                    selected && styles.windowRowSelected,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Pickup window ${selectedDay.tabLabel} ${slot.displayRange}`}
+                  accessibilityState={{ selected, disabled }}
+                >
+                  <Text
+                    style={[
+                      styles.windowLabel,
+                      disabled && styles.windowLabelDisabled,
+                      selected && styles.windowLabelSelected,
+                    ]}
+                  >
+                    {slot.displayRange}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.windowMeta,
+                      disabled && styles.windowLabelDisabled,
+                      selected && styles.windowMetaSelected,
+                    ]}
+                  >
+                    {selected ? "Selected" : slot.isPast ? "Unavailable" : "Available"}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {loadingPickupWindows ? (
+              <Text style={styles.pickupSyncing}>Updating society time windows…</Text>
+            ) : null}
+          </View>
         </View>
 
         <View style={styles.noteHeader}>
@@ -429,6 +593,25 @@ const styles = StyleSheet.create({
   packageCard: { padding: 14, borderRadius: 13, backgroundColor: "#EAF1F8", borderWidth: 1, borderColor: "#D6E2EE" },
   packageLabel: { color: colors.primary, fontSize: 11, fontWeight: "800", letterSpacing: 0.7, textTransform: "uppercase" },
   packageValue: { marginTop: 5, color: colors.text, fontSize: 15, fontWeight: "700" },
+  pickupSection: { marginTop: 18 },
+  pickupHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  clearPickupText: { color: colors.primary, fontSize: 11, fontWeight: "800" },
+  pickupHelp: { marginTop: 5, color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+  dayRow: { flexDirection: "row", gap: 8, marginTop: 10 },
+  dayTab: { flex: 1, borderRadius: 11, borderWidth: 1, borderColor: "#E5E7EB", backgroundColor: colors.surface, paddingVertical: 9, alignItems: "center" },
+  dayTabActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  dayTabText: { fontSize: 11, fontWeight: "700", color: colors.textMuted },
+  dayTabTextActive: { color: "#FFFFFF" },
+  windowList: { marginTop: 9, gap: 7 },
+  windowRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderRadius: 11, borderWidth: 1, borderColor: "#E5E7EB", backgroundColor: colors.surface, paddingHorizontal: 13, paddingVertical: 11 },
+  windowRowSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  windowRowDisabled: { backgroundColor: "#F9FAFB", borderColor: "#F3F4F6" },
+  windowLabel: { fontSize: 13, fontWeight: "700", color: colors.primary },
+  windowLabelSelected: { color: "#FFFFFF" },
+  windowLabelDisabled: { color: "#9CA3AF" },
+  windowMeta: { fontSize: 11, fontWeight: "600", color: colors.textMuted },
+  windowMetaSelected: { color: "rgba(255,255,255,0.8)" },
+  pickupSyncing: { color: colors.textMuted, fontSize: 11 },
   sectionTitle: { color: colors.primary, fontSize: 11, fontWeight: "800", letterSpacing: 1.1, textTransform: "uppercase" },
   noteHeader: { marginTop: 20, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   counter: { color: colors.textMuted, fontSize: 11, fontVariant: ["tabular-nums"] },

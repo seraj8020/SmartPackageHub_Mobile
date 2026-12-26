@@ -42,20 +42,36 @@ export async function resolveInitialRoute(): Promise<
   return "Launch";
 }
 
-/** Lightweight authenticated GET — 401 means Redis/server session is gone. */
-async function probeStaffSession(token: string): Promise<boolean> {
+const SESSION_PROBE_TIMEOUT_MS = 4000;
+
+async function fetchWithTimeout(
+  url: string,
+  token: string,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SESSION_PROBE_TIMEOUT_MS);
   try {
-    // Raw fetch: avoid navigation side-effects before the container is mounted.
-    const response = await fetch(`${API}/auth/staff/session`, {
+    return await fetch(url, {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
+      signal: controller.signal,
     });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Lightweight authenticated GET — 401 means Redis/server session is gone. */
+async function probeStaffSession(token: string): Promise<boolean> {
+  try {
+    // Raw fetch: avoid navigation side-effects before the container is mounted.
+    const response = await fetchWithTimeout(`${API}/auth/staff/session`, token);
     if (response.status === 401) return false;
     return true;
   } catch {
-    // Network blip — keep local session; screens will retry.
+    // Network blip or timeout — keep local session; screens will retry.
     return true;
   }
 }
@@ -63,12 +79,10 @@ async function probeStaffSession(token: string): Promise<boolean> {
 /** 401 when Redis session missing or soft-erased (revoked). */
 async function probeResidentSession(token: string): Promise<boolean> {
   try {
-    const response = await fetch(`${API}/auth/resident/session`, {
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    const response = await fetchWithTimeout(
+      `${API}/auth/resident/session`,
+      token,
+    );
     if (response.status === 401) return false;
     return true;
   } catch {

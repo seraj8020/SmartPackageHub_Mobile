@@ -126,6 +126,19 @@ const mockIntake = {
   reset: jest.fn(),
   receipt: null,
   courier: "Amazon",
+  sellerName: "Flipkart",
+  setSellerName: jest.fn(),
+  returnPolicies: [],
+  returnPoliciesLoading: false,
+  refreshReturnPolicies: jest.fn(async () => undefined),
+  vacationHoldCheck: {
+    hasActiveHold: false,
+    blocked: false,
+    remainingDays: 0,
+    returnWindowDays: 7,
+    isNonReturnable: false,
+    reason: null,
+  },
   damageState: null,
   awb: "AWB1",
   name: "Rehan",
@@ -233,6 +246,57 @@ describe("staff intake screens", () => {
     expect(mockNavigate).toHaveBeenCalledWith("ScanCamera");
     fireEvent.press(screen.getByText("Clear and rescan"));
     expect(mockIntake.reset).toHaveBeenCalled();
+  });
+
+  it("lists all active admin-configured sellers/marketplaces in the scan intake dropdown", () => {
+    mockIntake.returnPolicies = [
+      { id: "p1", sellerName: "Flipkart", category: null, returnWindowDays: 7, isNonReturnable: false, notes: null, isActive: true },
+      { id: "p2", sellerName: "Flipkart", category: "Apparel & Accessories", returnWindowDays: 10, isNonReturnable: false, notes: null, isActive: true },
+      { id: "p3", sellerName: "Amazon.in", category: "Smartphones & Electronics", returnWindowDays: 7, isNonReturnable: false, notes: null, isActive: true },
+      { id: "p4", sellerName: "Meesho", category: null, returnWindowDays: 7, isNonReturnable: false, notes: null, isActive: true },
+      { id: "p5", sellerName: "DisabledStore", category: "DisabledCat", returnWindowDays: 7, isNonReturnable: false, notes: null, isActive: false },
+    ] as never;
+    mockIntake.detailsOpen = true;
+    renderWithProviders(<StaffScanDetailsScreen />);
+    fireEvent.press(screen.getByLabelText("Seller / Marketplace"));
+    expect(screen.getByText("Amazon.in")).toBeTruthy();
+    expect(screen.getByText("Meesho")).toBeTruthy();
+    expect(screen.queryByText("DisabledStore")).toBeNull();
+    fireEvent.press(screen.getByText("Amazon.in"));
+    expect(mockIntake.setSellerName).toHaveBeenCalledWith("Amazon.in");
+
+    fireEvent.press(screen.getByLabelText("Category"));
+    expect(screen.getByText("Apparel & Accessories")).toBeTruthy();
+    expect(screen.queryByText("DisabledCat")).toBeNull();
+    fireEvent.press(screen.getByText("Apparel & Accessories"));
+    expect(mockIntake.setCategory).toHaveBeenCalledWith("Apparel & Accessories");
+    mockIntake.detailsOpen = false;
+    mockIntake.returnPolicies = [];
+  });
+
+  it("shows refusal alert banner on scan details when vacation hold blocks parcel intake", () => {
+    mockIntake.canConfirm = false;
+    mockIntake.vacationHoldCheck = {
+      hasActiveHold: true,
+      blocked: true,
+      remainingDays: 8,
+      returnWindowDays: 7,
+      isNonReturnable: false,
+      reason:
+        "Do not accept parcel: resident is on vacation hold for 8 more days (until 2027-01-03), which meets or exceeds Flipkart's 7-day return window.",
+    };
+    renderWithProviders(<StaffScanDetailsScreen />);
+    expect(screen.getByText("Do not accept parcel")).toBeTruthy();
+    expect(screen.getByText(/8 more days/)).toBeTruthy();
+    mockIntake.canConfirm = true;
+    mockIntake.vacationHoldCheck = {
+      hasActiveHold: false,
+      blocked: false,
+      remainingDays: 0,
+      returnWindowDays: 7,
+      isNonReturnable: false,
+      reason: null,
+    };
   });
 
   it("shows camera extras, errors, and a saved intake receipt", async () => {

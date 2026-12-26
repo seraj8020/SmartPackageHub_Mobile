@@ -16,6 +16,7 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { RequestReturnPanel } from "@/features/package-returns/components/RequestReturnPanel";
 import { getReturnRequestEligibility, isDeliveredLifecycleStatus } from "@/features/package-returns/utils/residentReturnEligibility";
+import { formatReturnPickupWindowDisplay } from "@/features/package-returns/utils/returnPickupWindows";
 import { formatPackageReturnReason } from "@/features/package-returns/utils/returnReasonLabels";
 import {
   arrivalPhotoRequestHeaders,
@@ -28,7 +29,11 @@ import {
 import { API, authTokenHeader } from "@/shared/services/apiClient";
 import { colors } from "@/shared/theme/colors";
 import { formatDisplayTimestamp } from "@/shared/utils/formatDisplayTimestamp";
-import { getPackageOverdueInfo } from "@/features/package-inbox/utils/residentPackageStatus";
+import {
+  formatOverdueBadgeDuration,
+  formatOverdueWaitingDuration,
+  getPackageOverdueInfo,
+} from "@/features/package-inbox/utils/residentPackageStatus";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = NativeStackScreenProps<ResidentStackParamList, "PackageDetail">;
@@ -224,12 +229,26 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           <Text style={styles.status}>{current.status ?? "Shelved"}</Text>
           {overdueInfo.isOverdue ? (
             <Text style={styles.overdueBadge}>
-              Overdue · {overdueInfo.overdueDays > 0 ? `${overdueInfo.overdueDays}d` : `${overdueInfo.heldHours}h`}
+              Overdue · {formatOverdueBadgeDuration(overdueInfo)}
             </Text>
           ) : null}
           {current.isDamaged ? <Text style={styles.damaged}>Damaged on arrival</Text> : null}
           {hasCollector ? <Text style={styles.collectorBadge}>Authorized collector</Text> : null}
         </View>
+        {overdueInfo.isOverdue ? (
+          <View style={styles.overdueGuidanceCard} accessibilityRole="alert">
+            <View style={styles.overdueGuidanceHeader}>
+              <Ionicons name="alert-circle" size={18} color="#BE123C" />
+              <Text style={styles.overdueGuidanceTitle}>Overdue for pickup</Text>
+            </View>
+            <Text style={styles.overdueGuidanceDuration}>
+              Waiting at the hub for {formatOverdueWaitingDuration(overdueInfo)}.
+            </Text>
+            <Text style={styles.overdueGuidanceBody}>
+              Collect it from the hub desk or schedule door delivery below.
+            </Text>
+          </View>
+        ) : null}
         {loading ? <ActivityIndicator color={colors.primary} style={styles.loading} /> : null}
 
         {!loading && showArrival ? (
@@ -308,6 +327,16 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           <View style={styles.returnSummary}>
             <Text style={styles.sectionTitle}>Your return request</Text>
             <View style={styles.card}>
+              {(() => {
+                const pickupLabel = formatReturnPickupWindowDisplay({
+                  pickupWindowStartUtc: current.returnPickupWindowStartUtc,
+                  pickupWindowEndUtc: current.returnPickupWindowEndUtc,
+                  pickupWindowLabel: current.returnPickupWindowLabel,
+                });
+                return pickupLabel ? (
+                  <Text style={styles.returnPickup}>Scheduled pickup · {pickupLabel}</Text>
+                ) : null;
+              })()}
               <Text style={styles.returnReason}>
                 {formatPackageReturnReason(current.returnReason)}
               </Text>
@@ -444,6 +473,37 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: "700",
   },
+  overdueGuidanceCard: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+    gap: 4,
+  },
+  overdueGuidanceHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  overdueGuidanceTitle: {
+    color: "#BE123C",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  overdueGuidanceDuration: {
+    color: "#881337",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 17,
+  },
+  overdueGuidanceBody: {
+    color: "#9F1239",
+    fontSize: 12,
+    lineHeight: 17,
+  },
   collectorBadge: {
     color: "#047857",
     backgroundColor: "#ECFDF5",
@@ -505,6 +565,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   collectorActive: { color: "#166534", fontSize: 13, fontWeight: "700" },
+  returnPickup: { color: "#0369A1", fontSize: 12, fontWeight: "800", marginBottom: 6 },
   returnReason: { color: colors.text, fontSize: 13, fontWeight: "700" },
   returnMeta: { color: colors.textMuted, fontSize: 11, marginTop: 6 },
   photo: { width: "100%", height: 220, borderRadius: 10, backgroundColor: "#E7EBEF", marginBottom: 8 },

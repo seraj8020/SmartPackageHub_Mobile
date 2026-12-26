@@ -1,13 +1,19 @@
 import { StyleSheet, Text, TextInput, View } from "react-native";
+import { IntakeOptionDropdown } from "@/features/package-intake/components/IntakeOptionDropdown";
 import { colors } from "@/shared/theme/colors";
 
 type Props = {
   courier: string;
+  sellerName?: string;
+  sellerSuggestions?: string[];
+  sellersLoading?: boolean;
+  onRefreshSellers?: () => void;
   awb: string;
   name: string;
   tower: string;
   flat: string;
   onCourierChange: (value: string) => void;
+  onSellerNameChange?: (value: string) => void;
   onAwbChange: (value: string) => void;
   onNameChange: (value: string) => void;
   onTowerChange: (value: string) => void;
@@ -16,11 +22,16 @@ type Props = {
 
 export function IntakeLabelFields({
   courier,
+  sellerName = "",
+  sellerSuggestions = [],
+  sellersLoading = false,
+  onRefreshSellers,
   awb,
   name,
   tower,
   flat,
   onCourierChange,
+  onSellerNameChange,
   onAwbChange,
   onNameChange,
   onTowerChange,
@@ -38,6 +49,28 @@ export function IntakeLabelFields({
         placeholderTextColor="#9CA3AF"
         style={styles.input}
       />
+
+      {onSellerNameChange ? (
+        <>
+          <Text style={styles.label}>Seller / Marketplace</Text>
+          <IntakeOptionDropdown
+            label="Seller / Marketplace"
+            value={sellerName}
+            options={sellerSuggestions}
+            placeholder="Select seller / marketplace"
+            searchPlaceholder="Search seller / marketplace…"
+            customPlaceholder="Enter custom seller / marketplace name"
+            loadingText="Loading configured sellers / marketplaces…"
+            emptyText="No sellers configured in Admin portal yet."
+            emptySearchText="No matching seller / marketplace."
+            refreshLabel="Refresh marketplaces"
+            closeLabel="Close marketplace picker"
+            loading={sellersLoading}
+            onChange={onSellerNameChange}
+            onRefresh={onRefreshSellers}
+          />
+        </>
+      ) : null}
 
       <Text style={styles.label}>AWB / tracking</Text>
       <TextInput

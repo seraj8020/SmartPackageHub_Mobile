@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { IntakeOptionDropdown } from "@/features/package-intake/components/IntakeOptionDropdown";
 import { colors } from "@/shared/theme/colors";
 
 type Props = {
@@ -9,6 +10,9 @@ type Props = {
   width: string;
   height: string;
   category: string;
+  categorySuggestions?: string[];
+  categoriesLoading?: boolean;
+  onRefreshCategories?: () => void;
   isColdStorage: boolean;
   isCod: boolean;
   codAmount: string;
@@ -32,7 +36,27 @@ export function PackageDetailsPanel(props: Props) {
       </Pressable>
       {props.open ? (
         <View style={styles.body}>
-          <Field label="Category" value={props.category} onChange={props.onCategoryChange} />
+          <View style={styles.categoryWrap}>
+            <Text style={styles.label}>Category</Text>
+            <IntakeOptionDropdown
+              label="Category"
+              value={props.category}
+              options={props.categorySuggestions ?? []}
+              placeholder="Select category"
+              searchPlaceholder="Search category…"
+              customPlaceholder="Enter custom category"
+              loadingText="Loading configured categories…"
+              emptyText="No categories configured in Admin portal yet."
+              emptySearchText="No matching category."
+              refreshLabel="Refresh categories"
+              closeLabel="Close category picker"
+              loading={props.categoriesLoading}
+              onChange={props.onCategoryChange}
+              onRefresh={props.onRefreshCategories}
+              triggerStyle={styles.dropdownInput}
+              customInputStyle={styles.dropdownCustomInput}
+            />
+          </View>
           <View style={styles.row}>
             <HalfField label="Weight kg" value={props.weight} onChange={props.onWeightChange} keyboardType="decimal-pad" />
             <HalfField label="Length cm" value={props.length} onChange={props.onLengthChange} keyboardType="decimal-pad" />
@@ -126,6 +150,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  categoryWrap: { marginBottom: 10 },
   label: {
     fontSize: 11,
     fontWeight: "700",
@@ -142,6 +167,18 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     fontSize: 14,
     color: colors.text,
+  },
+  dropdownInput: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  dropdownCustomInput: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
   },
   row: { flexDirection: "row", gap: 10 },
   switchRow: {

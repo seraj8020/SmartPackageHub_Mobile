@@ -231,4 +231,22 @@ describe("StaffReturnsScreen", () => {
     expect(screen.getByText("IMG")).toBeTruthy();
     expect(screen.getByText("Damage reported at intake")).toBeTruthy();
   });
+
+  it("highlights scheduled flat pickup time on queue cards and detail view", async () => {
+    returnsApi.getSocietyPackageReturns.mockResolvedValue([
+      {
+        ...requested,
+        pickupWindowStartUtc: "2026-12-27T09:00:00Z",
+        pickupWindowEndUtc: "2026-12-27T12:00:00Z",
+        pickupWindowLabel: "27 Dec, 9 AM - 12 PM",
+      },
+    ]);
+    renderWithProviders(<StaffReturnsScreen />);
+    await waitFor(() => expect(screen.getByText(/1 scheduled flat pickup/)).toBeTruthy());
+    expect(screen.getByText(/Pickup: .*9 AM – 12 PM/)).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText("View return request for Asha"));
+    expect(screen.getByText("SCHEDULED PICKUP TIME")).toBeTruthy();
+    expect(screen.getByText(/Collect return parcel from flat A-101/)).toBeTruthy();
+  });
 });

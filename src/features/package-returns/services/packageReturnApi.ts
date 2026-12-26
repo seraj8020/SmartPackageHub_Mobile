@@ -2,6 +2,7 @@ import type {
   PackageReturnReason,
   RequestPackageReturnResponse,
   ReturnPhotoUpload,
+  ReturnPickupWindow,
   StaffPackageReturn,
 } from "@/features/package-returns/models/packageReturn.types";
 import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
@@ -47,6 +48,7 @@ export async function requestPackageReturn(
   residentId: string,
   reason: PackageReturnReason = "DamagedInside",
   note?: string,
+  pickupWindow?: ReturnPickupWindow,
 ): Promise<RequestPackageReturnResponse> {
   const response = await apiFetch(`${API}/packages/${encodeURIComponent(packageId)}/returns`, {
     method: "POST",
@@ -55,6 +57,13 @@ export async function requestPackageReturn(
       residentId,
       reason,
       ...(note?.trim() ? { note: note.trim() } : {}),
+      ...(pickupWindow
+        ? {
+            pickupWindowStartUtc: pickupWindow.windowStart,
+            pickupWindowEndUtc: pickupWindow.windowEnd,
+            pickupWindowLabel: pickupWindow.label,
+          }
+        : {}),
     }),
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -81,6 +90,9 @@ export async function requestPackageReturn(
     packageId: textOf(body, "packageId", "PackageId") || packageId,
     status: textOf(body, "status", "Status") || "ReturnRequested",
     message: textOf(body, "message", "Message") || "Return request received.",
+    pickupWindowStartUtc: textOf(body, "pickupWindowStartUtc", "PickupWindowStartUtc") || undefined,
+    pickupWindowEndUtc: textOf(body, "pickupWindowEndUtc", "PickupWindowEndUtc") || undefined,
+    pickupWindowLabel: textOf(body, "pickupWindowLabel", "PickupWindowLabel") || undefined,
     notificationError: notificationError || undefined,
   };
 }
@@ -114,6 +126,9 @@ export async function getSocietyPackageReturns(societyId: string): Promise<Staff
       reason: textOf(row, "reason", "Reason"),
       note: textOf(row, "note", "Note") || undefined,
       requestedAtUtc: textOf(row, "requestedAtUtc", "RequestedAtUtc") || undefined,
+      pickupWindowStartUtc: textOf(row, "pickupWindowStartUtc", "PickupWindowStartUtc") || undefined,
+      pickupWindowEndUtc: textOf(row, "pickupWindowEndUtc", "PickupWindowEndUtc") || undefined,
+      pickupWindowLabel: textOf(row, "pickupWindowLabel", "PickupWindowLabel") || undefined,
       pkgNumber: textOf(row, "pkgNumber", "PkgNumber") || undefined,
       isColdStorage: row.isColdStorage === true || row.IsColdStorage === true,
       courierPartner: textOf(row, "courierPartner", "CourierPartner") || undefined,

@@ -1,6 +1,10 @@
 import * as FileSystem from "expo-file-system/legacy";
 import { API, apiFetch, authHeaders } from "@/shared/services/apiClient";
 import { compressImageIfNeeded } from "@/shared/utils/compressImageForUpload";
+import type {
+  ActiveVacationHold,
+  MarketplaceReturnPolicy,
+} from "@/features/package-intake/utils/vacationHoldReturnGuard";
 
 const OTHER_ONLY = ["Other"] as const;
 
@@ -13,6 +17,7 @@ export interface ResidentMatch {
   isActive: boolean;
   phoneNumber?: string | null;
   unit: string;
+  activeVacationHold?: ActiveVacationHold | null;
 }
 
 export interface MatchResponse {
@@ -42,6 +47,7 @@ export interface ConfirmIntakePayload {
   damageNote?: string;
   matchStatus: string;
   category?: string;
+  sellerName?: string;
   isColdStorage: boolean;
   weight?: number;
   length?: number;
@@ -63,6 +69,7 @@ export interface ConfirmIntakeResult {
   pkgNumber: string;
   awb: string;
   courier?: string | null;
+  sellerName?: string | null;
   shelfCode: string;
   status?: string;
   isCod?: boolean;
@@ -98,6 +105,15 @@ function normalizeResidentMatch(raw: unknown): ResidentMatch {
     [tower, flatNumber].filter(Boolean).join("-") ||
     name ||
     "Resident";
+  const holdRaw = pick("activeVacationHold", "ActiveVacationHold") as Record<string, unknown> | null | undefined;
+  const activeVacationHold: ActiveVacationHold | null =
+    holdRaw && typeof holdRaw === "object"
+      ? {
+          fromDate: String(holdRaw.fromDate ?? holdRaw.FromDate ?? ""),
+          toDate: String(holdRaw.toDate ?? holdRaw.ToDate ?? ""),
+          remainingDays: Number(holdRaw.remainingDays ?? holdRaw.RemainingDays ?? 0) || 0,
+        }
+      : null;
   return {
     id: String(pick("id", "Id") ?? ""),
     name: name || unit,
@@ -107,7 +123,33 @@ function normalizeResidentMatch(raw: unknown): ResidentMatch {
     isActive: Boolean(pick("isActive", "IsActive") ?? true),
     phoneNumber: (pick("phoneNumber", "PhoneNumber") as string | null | undefined) ?? null,
     unit,
+    ...(activeVacationHold && activeVacationHold.toDate ? { activeVacationHold } : {}),
   };
+}
+
+/** Platform-wide seller/marketplace return policies used to check vacation hold eligibility. */
+export async function getMarketplaceReturnPolicies(): Promise<MarketplaceReturnPolicy[]> {
+  try {
+    const response = await apiFetch(`${API}/return-policies`, {
+      headers: await authHeaders(),
+    });
+    if (!response.ok) return [];
+    const rows = (await response.json()) as Array<Record<string, unknown>>;
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .map((row) => ({
+        id: String(row.id ?? row.Id ?? ""),
+        sellerName: String(row.sellerName ?? row.SellerName ?? "").trim(),
+        category: String(row.category ?? row.Category ?? "").trim() || null,
+        returnWindowDays: Number(row.returnWindowDays ?? row.ReturnWindowDays ?? 7) || 0,
+        isNonReturnable: row.isNonReturnable === true || row.IsNonReturnable === true,
+        notes: String(row.notes ?? row.Notes ?? "").trim() || null,
+        isActive: row.isActive !== false && row.IsActive !== false,
+      }))
+      .filter((policy) => Boolean(policy.sellerName));
+  } catch {
+    return [];
+  }
 }
 
 export async function matchResident(query: {
@@ -403,6 +445,7 @@ function normalizeIntakeResult(body: Record<string, unknown>): ConfirmIntakeResu
     pkgNumber: text("pkgNumber", "PkgNumber"),
     awb: text("awb", "Awb"),
     courier: text("courier", "Courier") || null,
+    sellerName: text("sellerName", "SellerName") || null,
     shelfCode: text("shelfCode", "ShelfCode"),
     status: text("status", "Status") || undefined,
     isCod: bool("isCod", "IsCod"),

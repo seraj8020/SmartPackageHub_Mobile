@@ -64,6 +64,7 @@ export function StaffHomeScreen() {
   const [deliveredTodayCount, setDeliveredTodayCount] = useState(0);
   const [returnShelvedCount, setReturnShelvedCount] = useState(0);
   const [openReturnsCount, setOpenReturnsCount] = useState(0);
+  const [scheduledReturnPickupsCount, setScheduledReturnPickupsCount] = useState(0);
 
   const societyId = session?.primarySocietyId ?? session?.societyIds?.[0] ?? "";
 
@@ -125,6 +126,15 @@ export function StaffHomeScreen() {
           returnRows.filter((item) => {
             const status = (item.status ?? "").trim().toLowerCase();
             return status === "returnrequested" || status === "returnreceived";
+          }).length,
+        );
+        setScheduledReturnPickupsCount(
+          returnRows.filter((item) => {
+            const status = (item.status ?? "").trim().toLowerCase();
+            return (
+              status === "returnrequested" &&
+              Boolean(item.pickupWindowLabel?.trim() || item.pickupWindowStartUtc?.trim())
+            );
           }).length,
         );
         // Fallback when society /packages omits ReturnShelved (older API).
@@ -253,7 +263,11 @@ export function StaffHomeScreen() {
       <HubTileRow>
         <HubTile
           title="Returns"
-          subtitle="Receive · return shelf"
+          subtitle={
+            scheduledReturnPickupsCount > 0
+              ? `${scheduledReturnPickupsCount} scheduled pickup${scheduledReturnPickupsCount === 1 ? "" : "s"}`
+              : "Receive · return shelf"
+          }
           icon="return-down-back-outline"
           count={openReturnsCount}
           hasNotification={openReturnsCount > 0}

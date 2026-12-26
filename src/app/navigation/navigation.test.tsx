@@ -110,6 +110,7 @@ jest.mock("@/features/package-intake/services/intakeQueueDb", () => ({
 jest.mock("@/features/package-intake/services/intakeApi", () => ({
   matchResident: jest.fn(async () => ({ status: "missing", matches: [] })),
   searchResidents: jest.fn(async () => []),
+  getMarketplaceReturnPolicies: jest.fn(async () => []),
   confirmIntake: jest.fn(),
   linkParcelPhoto: jest.fn(),
   uploadDamagePhoto: jest.fn(),
