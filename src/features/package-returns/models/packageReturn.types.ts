@@ -5,10 +5,19 @@ export type PackageReturnReason =
   | "TechnicalFault"
   | "Other";
 
+export type ReturnPickupWindow = {
+  windowStart: string;
+  windowEnd: string;
+  label: string;
+};
+
 export type RequestPackageReturnRequest = {
   residentId: string;
   reason: PackageReturnReason;
   note?: string;
+  pickupWindowStartUtc?: string;
+  pickupWindowEndUtc?: string;
+  pickupWindowLabel?: string;
 };
 
 export type RequestPackageReturnResponse = {
@@ -16,6 +25,9 @@ export type RequestPackageReturnResponse = {
   packageId?: string;
   status?: string;
   message?: string;
+  pickupWindowStartUtc?: string;
+  pickupWindowEndUtc?: string;
+  pickupWindowLabel?: string;
   /** The return is still created when the backend cannot deliver its notification. */
   notificationError?: string;
 };
@@ -42,6 +54,9 @@ export type StaffPackageReturn = {
   reason: string;
   note?: string;
   requestedAtUtc?: string;
+  pickupWindowStartUtc?: string;
+  pickupWindowEndUtc?: string;
+  pickupWindowLabel?: string;
   pkgNumber?: string;
   isColdStorage: boolean;
   courierPartner?: string;

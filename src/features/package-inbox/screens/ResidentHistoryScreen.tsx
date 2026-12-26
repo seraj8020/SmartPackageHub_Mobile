@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { RequestReturnPanel } from "@/features/package-returns/components/RequestReturnPanel";
 import { getReturnRequestEligibility } from "@/features/package-returns/utils/residentReturnEligibility";
+import { formatReturnPickupWindowDisplay } from "@/features/package-returns/utils/returnPickupWindows";
 import { formatPackageReturnReason, formatPackageReturnStatus } from "@/features/package-returns/utils/returnReasonLabels";
 import {
   getResidentHistory,
@@ -290,6 +291,16 @@ export function ResidentHistoryScreen() {
                   </Text>
                   {eligibility.alreadyRequested ? (
                     <View style={styles.returnSummary}>
+                      {(() => {
+                        const pickupLabel = formatReturnPickupWindowDisplay({
+                          pickupWindowStartUtc: item.returnPickupWindowStartUtc,
+                          pickupWindowEndUtc: item.returnPickupWindowEndUtc,
+                          pickupWindowLabel: item.returnPickupWindowLabel,
+                        });
+                        return pickupLabel ? (
+                          <Text style={styles.returnPickup}>Pickup: {pickupLabel}</Text>
+                        ) : null;
+                      })()}
                       {item.returnReason ? <Text style={styles.returnReason}>{formatPackageReturnReason(item.returnReason)}</Text> : null}
                       {item.returnNote ? (
                         <Text style={styles.returnNote} numberOfLines={2}>
@@ -477,6 +488,7 @@ const styles = StyleSheet.create({
     borderColor: "#FECDD3",
     backgroundColor: "#FFF1F2",
   },
+  returnPickup: { color: "#0369A1", fontSize: 11, fontWeight: "800", marginBottom: 4 },
   returnReason: { color: "#BE123C", fontSize: 12, fontWeight: "700" },
   returnNote: { marginTop: 4, color: "#9F1239", fontSize: 11, lineHeight: 15 },
   returnPhotos: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },

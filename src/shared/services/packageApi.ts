@@ -53,6 +53,9 @@ export interface HubPackage {
   /** Resident-provided evidence for a return request; distinct from intake damage photos. */
   returnPhotos?: Array<{ id: string; photoUrl?: string }>;
   returnRequestedAt?: string;
+  returnPickupWindowStartUtc?: string;
+  returnPickupWindowEndUtc?: string;
+  returnPickupWindowLabel?: string;
   isCod?: boolean;
   codAmount?: number;
   codApprovalStatus?: CodApprovalStatus;
@@ -125,6 +128,9 @@ export interface HistoryItem {
   returnReason?: string;
   returnNote?: string;
   returnRequestedAt?: string;
+  returnPickupWindowStartUtc?: string;
+  returnPickupWindowEndUtc?: string;
+  returnPickupWindowLabel?: string;
   /** Resident return evidence photo ids for history card thumbnails. */
   returnPhotos?: Array<{ id: string }>;
   /** Hub intake damage flag for history cards. */
@@ -285,6 +291,15 @@ export function toHubPackage(row: Record<string, unknown>): HubPackage {
     returnReason: textOf(row, "returnReason", "ReturnReason", "reason", "Reason") || undefined,
     returnNote: textOf(row, "returnNote", "ReturnNote", "returnRequestNote", "ReturnRequestNote") || undefined,
     returnRequestedAt: textOf(row, "returnRequestedAt", "ReturnRequestedAt", "requestedAt", "RequestedAt") || undefined,
+    returnPickupWindowStartUtc:
+      textOf(row, "returnPickupWindowStartUtc", "ReturnPickupWindowStartUtc", "pickupWindowStartUtc", "PickupWindowStartUtc") ||
+      undefined,
+    returnPickupWindowEndUtc:
+      textOf(row, "returnPickupWindowEndUtc", "ReturnPickupWindowEndUtc", "pickupWindowEndUtc", "PickupWindowEndUtc") ||
+      undefined,
+    returnPickupWindowLabel:
+      textOf(row, "returnPickupWindowLabel", "ReturnPickupWindowLabel", "pickupWindowLabel", "PickupWindowLabel") ||
+      undefined,
     isCod: typeof isCodRaw === "boolean" ? isCodRaw : undefined,
     codAmount:
       typeof codAmountRaw === "number" ? codAmountRaw : Number(codAmountRaw) || undefined,
@@ -466,6 +481,18 @@ export async function getResidentPackageDetail(
       (yourReturn ? textOf(yourReturn, "note", "Note") : "") ||
       mapped.returnNote ||
       undefined,
+    returnPickupWindowStartUtc:
+      (yourReturn ? textOf(yourReturn, "pickupWindowStartUtc", "PickupWindowStartUtc") : "") ||
+      mapped.returnPickupWindowStartUtc ||
+      undefined,
+    returnPickupWindowEndUtc:
+      (yourReturn ? textOf(yourReturn, "pickupWindowEndUtc", "PickupWindowEndUtc") : "") ||
+      mapped.returnPickupWindowEndUtc ||
+      undefined,
+    returnPickupWindowLabel:
+      (yourReturn ? textOf(yourReturn, "pickupWindowLabel", "PickupWindowLabel") : "") ||
+      mapped.returnPickupWindowLabel ||
+      undefined,
     returnPhotos: Array.isArray(returnPhotoRows)
       ? returnPhotoRows.map((photo: unknown) => {
           const row = (photo ?? {}) as Record<string, unknown>;
@@ -633,6 +660,12 @@ export async function getResidentHistory(
       returnRequestedAt:
         textOf(row, "returnRequestedAtUtc", "ReturnRequestedAtUtc", "returnRequestedAt", "ReturnRequestedAt") ||
         undefined,
+      returnPickupWindowStartUtc:
+        textOf(row, "returnPickupWindowStartUtc", "ReturnPickupWindowStartUtc") || undefined,
+      returnPickupWindowEndUtc:
+        textOf(row, "returnPickupWindowEndUtc", "ReturnPickupWindowEndUtc") || undefined,
+      returnPickupWindowLabel:
+        textOf(row, "returnPickupWindowLabel", "ReturnPickupWindowLabel") || undefined,
       returnPhotos: (() => {
         const ids = (row.returnPhotoIds ?? row.ReturnPhotoIds) as unknown;
         if (!Array.isArray(ids)) return undefined;

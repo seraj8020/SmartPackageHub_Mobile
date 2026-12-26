@@ -8,6 +8,7 @@ type Props = {
   packageLabel?: string;
   reasonLabel?: string;
   note?: string;
+  pickupWindowLabel?: string;
   photoUris?: string[];
   photoUploadError?: string;
 };
@@ -17,6 +18,7 @@ export function ReturnRequestedConfirm({
   packageLabel,
   reasonLabel,
   note,
+  pickupWindowLabel,
   photoUris,
   photoUploadError,
 }: Props) {
@@ -33,15 +35,25 @@ export function ReturnRequestedConfirm({
         <View style={styles.card}>
           <Ionicons name="checkmark-outline" size={36} color={colors.primary} />
           <Text style={styles.heading}>Request received</Text>
-          <Text style={styles.body}>Staff will guide pickup/drop at the hub desk.</Text>
+          <Text style={styles.body}>
+            {pickupWindowLabel
+              ? `Staff has been notified to collect your parcel during ${pickupWindowLabel}.`
+              : "Staff will guide pickup/drop at the hub desk."}
+          </Text>
           <Text style={styles.badge}>Return requested</Text>
         </View>
-        {(packageLabel || reasonLabel || note || photos.length > 0 || photoUploadError) ? (
+        {(packageLabel || reasonLabel || pickupWindowLabel || note || photos.length > 0 || photoUploadError) ? (
           <View style={styles.summaryCard}>
             {packageLabel ? (
               <>
                 <Text style={styles.label}>Package</Text>
                 <Text style={styles.value}>{packageLabel}</Text>
+              </>
+            ) : null}
+            {pickupWindowLabel ? (
+              <>
+                <Text style={[styles.label, styles.spacedLabel]}>Pickup time</Text>
+                <Text style={styles.pickupValue}>{pickupWindowLabel}</Text>
               </>
             ) : null}
             {reasonLabel ? (
@@ -100,6 +112,7 @@ const styles = StyleSheet.create({
   label: { color: colors.textMuted, fontSize: 10, fontWeight: "800", letterSpacing: 0.9, textTransform: "uppercase" },
   spacedLabel: { marginTop: 14 },
   value: { marginTop: 4, color: colors.text, fontSize: 14, fontWeight: "700" },
+  pickupValue: { marginTop: 4, color: "#0369A1", fontSize: 14, fontWeight: "800" },
   note: { marginTop: 4, color: colors.text, fontSize: 13, lineHeight: 18 },
   photoRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
   thumb: { width: 72, height: 72, borderRadius: 10, backgroundColor: "#E5E7EB" },

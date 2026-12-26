@@ -1,5 +1,9 @@
 import * as SecureStore from "expo-secure-store";
-import type { PackageReturnReason, ReturnPhotoUpload } from "@/features/package-returns/models/packageReturn.types";
+import type {
+  PackageReturnReason,
+  ReturnPhotoUpload,
+  ReturnPickupWindow,
+} from "@/features/package-returns/models/packageReturn.types";
 
 const DRAFT_KEY = "SPH_return_request_draft";
 
@@ -8,6 +12,7 @@ export type ReturnRequestDraft = {
   packageLabel: string;
   reason: PackageReturnReason | null;
   note: string;
+  pickupWindow?: ReturnPickupWindow | null;
   photos: ReturnPhotoUpload[];
   /** Set immediately before the OS picker opens; used to restore a killed activity. */
   pickerPending: boolean;

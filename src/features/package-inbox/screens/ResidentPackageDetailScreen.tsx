@@ -16,6 +16,7 @@ import type { ResidentStackParamList } from "@/app/navigation/types";
 import { getResidentSession } from "@/features/authentication/services/sessionStorage";
 import { RequestReturnPanel } from "@/features/package-returns/components/RequestReturnPanel";
 import { getReturnRequestEligibility, isDeliveredLifecycleStatus } from "@/features/package-returns/utils/residentReturnEligibility";
+import { formatReturnPickupWindowDisplay } from "@/features/package-returns/utils/returnPickupWindows";
 import { formatPackageReturnReason } from "@/features/package-returns/utils/returnReasonLabels";
 import {
   arrivalPhotoRequestHeaders,
@@ -326,6 +327,16 @@ export function ResidentPackageDetailScreen({ route }: Props) {
           <View style={styles.returnSummary}>
             <Text style={styles.sectionTitle}>Your return request</Text>
             <View style={styles.card}>
+              {(() => {
+                const pickupLabel = formatReturnPickupWindowDisplay({
+                  pickupWindowStartUtc: current.returnPickupWindowStartUtc,
+                  pickupWindowEndUtc: current.returnPickupWindowEndUtc,
+                  pickupWindowLabel: current.returnPickupWindowLabel,
+                });
+                return pickupLabel ? (
+                  <Text style={styles.returnPickup}>Scheduled pickup · {pickupLabel}</Text>
+                ) : null;
+              })()}
               <Text style={styles.returnReason}>
                 {formatPackageReturnReason(current.returnReason)}
               </Text>
@@ -554,6 +565,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   collectorActive: { color: "#166534", fontSize: 13, fontWeight: "700" },
+  returnPickup: { color: "#0369A1", fontSize: 12, fontWeight: "800", marginBottom: 6 },
   returnReason: { color: colors.text, fontSize: 13, fontWeight: "700" },
   returnMeta: { color: colors.textMuted, fontSize: 11, marginTop: 6 },
   photo: { width: "100%", height: 220, borderRadius: 10, backgroundColor: "#E7EBEF", marginBottom: 8 },

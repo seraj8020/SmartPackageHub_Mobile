@@ -24,6 +24,8 @@ import {
   getSocietyPackageReturns,
   markPackageReturnReceived,
 } from "@/features/package-returns/services/packageReturnApi";
+import { markStaffReturnRead } from "@/features/package-returns/services/staffReturnReadStorage";
+import { formatReturnPickupWindowDisplay } from "@/features/package-returns/utils/returnPickupWindows";
 import { formatPackageReturnReason } from "@/features/package-returns/utils/returnReasonLabels";
 import { ShelfAssignmentForm } from "@/features/package-intake/components/ShelfAssignmentForm";
 import { useShelfPicker } from "@/features/shelf-management/hooks/useShelfPicker";
@@ -174,6 +176,7 @@ type StaffReturnsScreenProps = {
 
 export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: StaffReturnsScreenProps) {
   const [societyId, setSocietyId] = useState("");
+  const [staffUserId, setStaffUserId] = useState("");
   const [returns, setReturns] = useState<StaffPackageReturn[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -313,6 +316,7 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
       }
       const id = session.primarySocietyId ?? session.societyIds[0] ?? "";
       setSocietyId(id);
+      setStaffUserId(session.userId ?? "");
       void load(id);
     }).catch(() => {
       if (active) {
@@ -323,7 +327,14 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
     return () => { active = false; };
   }, [load]));
 
+  const scheduledPickupsCount = returns.filter(
+    (item) =>
+      (item.status ?? "").trim().toLowerCase() === "returnrequested" &&
+      Boolean(formatReturnPickupWindowDisplay(item)),
+  ).length;
+
   if (selected) {
+    const selectedPickupLabel = formatReturnPickupWindowDisplay(selected);
     return (
       <View style={styles.root}>
         <View style={styles.header}>
@@ -335,6 +346,18 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
           <Text style={styles.subtitle}>{selected.residentName || "Resident"}{selected.unit ? ` · ${selected.unit}` : ""}</Text>
         </View>
         <ScrollView contentContainerStyle={styles.detailContent}>
+          {selectedPickupLabel ? (
+            <View style={styles.pickupDetailCard}>
+              <View style={styles.pickupDetailHead}>
+                <Ionicons name="time-outline" size={16} color="#0369A1" />
+                <Text style={styles.pickupDetailEyebrow}>SCHEDULED PICKUP TIME</Text>
+              </View>
+              <Text style={styles.pickupDetailValue}>{selectedPickupLabel}</Text>
+              <Text style={styles.pickupDetailHint}>
+                Collect return parcel from {selected.unit ? `flat ${selected.unit}` : "resident's flat"} during this window.
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.detailCard}>
             <View style={styles.detailTop}>
               <Text style={styles.sectionTitle}>Reason</Text>
@@ -472,6 +495,14 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
                 </Text>
                 {!embedded ? <Text style={styles.count}>{returns.length} open</Text> : null}
               </View>
+              {scheduledPickupsCount > 0 ? (
+                <View style={styles.pickupAlertBanner} accessibilityRole="alert">
+                  <Ionicons name="notifications-outline" size={15} color="#0369A1" />
+                  <Text style={styles.pickupAlertText}>
+                    {scheduledPickupsCount} scheduled flat pickup{scheduledPickupsCount === 1 ? "" : "s"} — collect during the resident’s chosen time period.
+                  </Text>
+                </View>
+              ) : null}
               {actionError ? <Text style={styles.errorInline}>{actionError}</Text> : null}
             </View>
           }
@@ -485,12 +516,17 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
               {error ? <Text style={styles.errorInline}>{error}</Text> : null}
             </View>
           }
-          renderItem={({ item }) => (
+          renderItem={({ item }) => {
+            const pickupLabel = formatReturnPickupWindowDisplay(item);
+            return (
             <View style={styles.card}>
               <Pressable style={styles.cardDetails} onPress={() => {
                 setShelfTarget(null);
                 setActionError(null);
                 setSelected(item);
+                if (staffUserId && societyId) {
+                  void markStaffReturnRead(staffUserId, societyId, item.id);
+                }
               }} accessibilityRole="button" accessibilityLabel={`View return request for ${item.residentName || "resident"}`}>
                 <View style={styles.cardHead}>
                   <View style={styles.residentBlock}>
@@ -502,6 +538,12 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
                     {item.shelfCode ? <Text style={styles.shelfChip}>Shelf {item.shelfCode}</Text> : null}
                   </View>
                 </View>
+                {pickupLabel ? (
+                  <View style={styles.pickupPill}>
+                    <Ionicons name="time-outline" size={13} color="#0369A1" />
+                    <Text style={styles.pickupPillText}>Pickup: {pickupLabel}</Text>
+                  </View>
+                ) : null}
                 <Text style={styles.reasonLine} numberOfLines={1}>{formatPackageReturnReason(item.reason)}</Text>
                 <View style={styles.cardFoot}>
                   <Text style={styles.requested}>{item.requestedAtUtc ? `Requested ${formatDisplayTimestamp(item.requestedAtUtc)}` : "Request time unavailable"}</Text>
@@ -574,7 +616,8 @@ export function StaffReturnsScreen({ embedded = false, onReturnsChanged }: Staff
                 </View>
               ) : null}
             </View>
-          )}
+            );
+          }}
         />
       )}
     </View>
@@ -600,6 +643,15 @@ const styles = StyleSheet.create({
   statusBadge: { alignSelf: "flex-start", color: "#C81E4B", backgroundColor: "#FFF1F2", borderColor: "#FECDD3", borderWidth: 1, overflow: "hidden", borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4, fontSize: 9, fontWeight: "800" },
   cardStatusColumn: { alignItems: "flex-end", gap: 5 },
   shelfChip: { color: colors.primary, backgroundColor: "#E0F2FE", borderColor: "#BAE6FD", borderWidth: 1, borderRadius: 12, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 3, fontSize: 9, fontWeight: "800" },
+  pickupAlertBanner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F0F9FF", borderColor: "#BAE6FD", borderWidth: 1, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 9, marginBottom: 10 },
+  pickupAlertText: { flex: 1, color: "#0369A1", fontSize: 11, fontWeight: "700", lineHeight: 16 },
+  pickupPill: { marginTop: 9, flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start", backgroundColor: "#F0F9FF", borderColor: "#BAE6FD", borderWidth: 1, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 5 },
+  pickupPillText: { color: "#0369A1", fontSize: 11, fontWeight: "800" },
+  pickupDetailCard: { backgroundColor: "#F0F9FF", borderWidth: 1, borderColor: "#BAE6FD", borderRadius: 14, padding: 14, marginHorizontal: 14, marginTop: 14 },
+  pickupDetailHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+  pickupDetailEyebrow: { color: "#0369A1", fontSize: 10, fontWeight: "900", letterSpacing: 0.9 },
+  pickupDetailValue: { color: colors.primary, fontSize: 15, fontWeight: "800", marginTop: 6 },
+  pickupDetailHint: { color: "#075985", fontSize: 12, marginTop: 4, lineHeight: 17 },
   reasonLine: { color: "#526174", fontSize: 11, marginTop: 9 },
   cardFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 },
   detailsCue: { flexDirection: "row", alignItems: "center", gap: 2 },
