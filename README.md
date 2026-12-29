@@ -1,6 +1,11 @@
 # SmartPackageHub_Mobile
 
-React Native (Expo) app for **Resident** and **Staff**, sitting next to `SmartPackageHub_UI` / `SmartPackageHub_API`.
+React Native (Expo) codebase for two installable apps that share this repo:
+
+- **Smart Package Hub** (`com.smartpackagehub.resident`) — resident OTP, inbox, returns, slots.
+- **SPH Staff** (`com.smartpackagehub.staff`) — scan intake, shelf, handover, returns desk.
+
+They sit next to `SmartPackageHub_UI` / `SmartPackageHub_API`.
 
 Admin Portal stays in the web UI for now.
 
@@ -78,7 +83,7 @@ Fast JS iteration (no OCR / ML Kit). **Must use Expo Go mode** — not the `exp+
 cd SmartPackageHub_Mobile
 npm install
 npm run start:go
-# same as: npx expo start --go
+# staff app: npm run start:go:staff
 ```
 
 Then:
@@ -112,7 +117,7 @@ npm install
 
 npx expo prebuild --platform android
 npm run android
-# same as: npx expo run:android
+# staff app: npm run android:staff
 ```
 
 After install:
@@ -124,7 +129,7 @@ After install:
 
 ```bash
 npm run start:dev
-# same as: npx expo start --dev-client
+# staff app: npm run start:dev:staff
 ```
 
 | Goal | Command | URL / app |
@@ -200,8 +205,9 @@ Default host: `http://34.180.50.189:5000` (`EXPO_PUBLIC_API_BASE_URL`). Paths us
 
 ## Auth
 
-- Resident OTP + Staff login
-- Tokens/sessions in Expo SecureStore
+- Resident app: OTP login only
+- Staff app: username/password login only
+- Tokens/sessions in Expo SecureStore (separate per installed app)
 
 ## Staff Inbox / Shelf (wired)
 

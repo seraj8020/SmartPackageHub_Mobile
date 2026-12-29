@@ -94,27 +94,35 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
 
-      - name: Expo prebuild (android)
+      - name: Build resident and staff Development APKs
         env:
           EXPO_PUBLIC_API_BASE_URL: ${{ env.EXPO_PUBLIC_API_BASE_URL }}
-        run: npx expo prebuild --platform android --no-install
+        run: |
+          set -e
+          for variant in resident staff; do
+            export APP_VARIANT="$variant"
+            export EXPO_PUBLIC_APP_VARIANT="$variant"
+            rm -rf android
+            npx expo prebuild --platform android --no-install
+            chmod +x android/gradlew
+            (cd android && ./gradlew assembleRelease --no-daemon)
+            mkdir -p "dist/$variant"
+            cp android/app/build/outputs/apk/release/*.apk "dist/$variant/"
+          done
 
-      - name: Make gradlew executable
-        run: chmod +x android/gradlew
-
-      - name: Build Development APK (assembleRelease)
-        working-directory: android
-        env:
-          EXPO_PUBLIC_API_BASE_URL: ${{ env.EXPO_PUBLIC_API_BASE_URL }}
-        run: ./gradlew assembleRelease --no-daemon
-
-      - name: Upload APK artifact
+      - name: Upload resident APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sph-development-android-apk
-          path: |
-            android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/apk/**/*.apk
+          name: sph-development-resident-android-apk
+          path: dist/resident/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload staff APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sph-development-staff-android-apk
+          path: dist/staff/*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -154,3 +162,4 @@ jobs:
           # The development EAS profile is a local dev client pointed at a LAN API.
           # CI uses the qa APK profile, matching the Gradle job's API URL.
           eas build --platform android --profile qa --non-interactive --no-wait
+          eas build --platform android --profile qa-staff --non-interactive --no-wait

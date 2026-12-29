@@ -183,6 +183,8 @@ describe("navigation", () => {
     jest.clearAllMocks();
     sessionApi.getResidentSession.mockResolvedValue(residentSession);
     sessionApi.getStaffSession.mockResolvedValue(staffSession);
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
+    delete process.env.APP_VARIANT;
   });
 
   it("shows a spinner then launch", async () => {
@@ -201,6 +203,24 @@ describe("navigation", () => {
     routeApi.resolveInitialRoute.mockResolvedValue("StaffApp");
     renderWithProviders(<RootNavigator />);
     await waitFor(() => expect(screen.getByText("Received")).toBeTruthy());
+  });
+
+  it("hides staff login on the resident app launch screen", async () => {
+    process.env.EXPO_PUBLIC_APP_VARIANT = "resident";
+    routeApi.resolveInitialRoute.mockResolvedValue("Launch");
+    renderWithProviders(<RootNavigator />);
+    await waitFor(() => expect(screen.getByText("Resident login")).toBeTruthy());
+    expect(screen.queryByText("Staff login")).toBeNull();
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
+  });
+
+  it("hides resident login on the staff app launch screen", async () => {
+    process.env.EXPO_PUBLIC_APP_VARIANT = "staff";
+    routeApi.resolveInitialRoute.mockResolvedValue("Launch");
+    renderWithProviders(<RootNavigator />);
+    await waitFor(() => expect(screen.getByText("Staff login")).toBeTruthy());
+    expect(screen.queryByText("Resident login")).toBeNull();
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
   });
 
   it("renders resident stack home after session load", async () => {

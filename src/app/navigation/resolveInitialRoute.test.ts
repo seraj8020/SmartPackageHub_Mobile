@@ -22,6 +22,8 @@ const sessionApi = jest.requireMock("@/features/authentication/services/sessionS
 describe("resolveInitialRoute", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
+    delete process.env.APP_VARIANT;
   });
 
   it("returns Launch when there is no token", async () => {
@@ -67,5 +69,29 @@ describe("resolveInitialRoute", () => {
     sessionApi.getResidentSession.mockResolvedValue(null);
     await expect(resolveInitialRoute()).resolves.toBe("Launch");
     expect(tokenApi.tokenStorage.removeToken).toHaveBeenCalled();
+  });
+
+  it("ignores a staff session in the resident app", async () => {
+    process.env.EXPO_PUBLIC_APP_VARIANT = "resident";
+    tokenApi.tokenStorage.getToken.mockResolvedValue("tok");
+    sessionApi.getStaffSession.mockResolvedValue({ userId: "s1" });
+    sessionApi.getResidentSession.mockResolvedValue(null);
+    await expect(resolveInitialRoute()).resolves.toBe("Launch");
+    expect(sessionApi.getStaffSession).not.toHaveBeenCalled();
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
+  });
+
+  it("opens StaffApp in the staff app and ignores a resident session", async () => {
+    process.env.EXPO_PUBLIC_APP_VARIANT = "staff";
+    tokenApi.tokenStorage.getToken.mockResolvedValue("tok");
+    sessionApi.getStaffSession.mockResolvedValue({ userId: "s1" });
+    stubFetch(async () => ({ ok: true, status: 200, json: async () => ({}) }) as Response);
+    await expect(resolveInitialRoute()).resolves.toBe("StaffApp");
+
+    sessionApi.getStaffSession.mockResolvedValue(null);
+    sessionApi.getResidentSession.mockResolvedValue({ residentId: "r1" });
+    await expect(resolveInitialRoute()).resolves.toBe("Launch");
+    expect(sessionApi.getResidentSession).not.toHaveBeenCalled();
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
   });
 });

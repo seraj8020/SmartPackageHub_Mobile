@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/app/navigation/types";
 import { AuthMarketingShell } from "@/features/authentication/components/AuthMarketingShell";
+import { showsResidentFlow, showsStaffFlow } from "@/config/appVariant";
 import { colors } from "@/shared/theme/colors";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Launch">;
@@ -14,37 +15,41 @@ export function LaunchScreen({ navigation }: Props) {
       heroScreenRatio={0.5}
     >
       <View style={styles.cards}>
-        <Pressable
-          style={styles.card}
-          onPress={() => navigation.navigate("ResidentLogin")}
-        >
-          <View style={[styles.iconWrap, styles.iconResident]}>
-            <Ionicons name="phone-portrait-outline" size={22} color="#2563EB" />
-          </View>
-          <View style={styles.cardText}>
-            <Text style={styles.cardTitle}>Resident login</Text>
-            <Text style={styles.cardSubtitle}>
-              Sign in with mobile OTP to track packages
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
-        </Pressable>
+        {showsResidentFlow() ? (
+          <Pressable
+            style={styles.card}
+            onPress={() => navigation.navigate("ResidentLogin")}
+          >
+            <View style={[styles.iconWrap, styles.iconResident]}>
+              <Ionicons name="phone-portrait-outline" size={22} color="#2563EB" />
+            </View>
+            <View style={styles.cardText}>
+              <Text style={styles.cardTitle}>Resident login</Text>
+              <Text style={styles.cardSubtitle}>
+                Sign in with mobile OTP to track packages
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+          </Pressable>
+        ) : null}
 
-        <Pressable
-          style={styles.card}
-          onPress={() => navigation.navigate("StaffLogin")}
-        >
-          <View style={[styles.iconWrap, styles.iconStaff]}>
-            <Ionicons name="business-outline" size={22} color={colors.primary} />
-          </View>
-          <View style={styles.cardText}>
-            <Text style={styles.cardTitle}>Staff login</Text>
-            <Text style={styles.cardSubtitle}>
-              Username and password for hub operations
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
-        </Pressable>
+        {showsStaffFlow() ? (
+          <Pressable
+            style={styles.card}
+            onPress={() => navigation.navigate("StaffLogin")}
+          >
+            <View style={[styles.iconWrap, styles.iconStaff]}>
+              <Ionicons name="business-outline" size={22} color={colors.primary} />
+            </View>
+            <View style={styles.cardText}>
+              <Text style={styles.cardTitle}>Staff login</Text>
+              <Text style={styles.cardSubtitle}>
+                Username and password for hub operations
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.secureRow}>

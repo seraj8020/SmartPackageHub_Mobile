@@ -1,4 +1,5 @@
 import type { RootStackParamList } from "@/app/navigation/types";
+import { showsResidentFlow, showsStaffFlow } from "@/config/appVariant";
 import {
   clearResidentSession,
   clearStaffSession,
@@ -18,24 +19,28 @@ export async function resolveInitialRoute(): Promise<
   const token = await tokenStorage.getToken();
   if (!token) return "Launch";
 
-  const staff = await getStaffSession();
-  if (staff) {
-    const alive = await probeStaffSession(token);
-    if (!alive) {
-      await Promise.all([clearStaffSession(), tokenStorage.removeToken()]);
-      return "Launch";
+  if (showsStaffFlow()) {
+    const staff = await getStaffSession();
+    if (staff) {
+      const alive = await probeStaffSession(token);
+      if (!alive) {
+        await Promise.all([clearStaffSession(), tokenStorage.removeToken()]);
+        return "Launch";
+      }
+      return "StaffApp";
     }
-    return "StaffApp";
   }
 
-  const resident = await getResidentSession();
-  if (resident) {
-    const alive = await probeResidentSession(token);
-    if (!alive) {
-      await Promise.all([clearResidentSession(), tokenStorage.removeToken()]);
-      return "Launch";
+  if (showsResidentFlow()) {
+    const resident = await getResidentSession();
+    if (resident) {
+      const alive = await probeResidentSession(token);
+      if (!alive) {
+        await Promise.all([clearResidentSession(), tokenStorage.removeToken()]);
+        return "Launch";
+      }
+      return "ResidentApp";
     }
-    return "ResidentApp";
   }
 
   await tokenStorage.removeToken();

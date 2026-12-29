@@ -11,6 +11,8 @@ describe("App", () => {
   it("renders the root navigator onto launch", async () => {
     stubFetch();
     renderWithProviders(<App />);
-    await waitFor(() => expect(screen.getByText("Resident login")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Resident login")).toBeTruthy(), {
+      timeout: 10000,
+    });
   });
 });

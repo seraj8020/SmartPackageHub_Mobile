@@ -3,6 +3,8 @@ import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { LaunchScreen } from "@/features/authentication/screens/LaunchScreen";
+import { ResidentLaunchScreen } from "@/features/authentication/screens/ResidentLaunchScreen";
+import { StaffLaunchScreen } from "@/features/authentication/screens/StaffLaunchScreen";
 import { ResidentOtpLoginScreen } from "@/features/authentication/screens/ResidentOtpLoginScreen";
 import { StaffLoginScreen } from "@/features/authentication/screens/StaffLoginScreen";
 import { ResidentRegistrationScreen } from "@/features/authentication/screens/ResidentRegistrationScreen";
@@ -71,6 +73,8 @@ describe("authentication screens", () => {
   beforeEach(() => {
     stubFetch();
     jest.clearAllMocks();
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
+    delete process.env.APP_VARIANT;
   });
 
   it("routes from launch to resident and staff login", () => {
@@ -80,6 +84,40 @@ describe("authentication screens", () => {
     expect(props.navigation.navigate).toHaveBeenCalledWith("ResidentLogin");
     fireEvent.press(screen.getByText("Staff login"));
     expect(props.navigation.navigate).toHaveBeenCalledWith("StaffLogin");
+  });
+
+  it("shows only resident login in the resident app", () => {
+    process.env.EXPO_PUBLIC_APP_VARIANT = "resident";
+    const props = navProps();
+    renderWithProviders(<LaunchScreen {...(props as never)} />);
+    expect(screen.getByText("Resident login")).toBeTruthy();
+    expect(screen.queryByText("Staff login")).toBeNull();
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
+  });
+
+  it("shows only staff login in the staff app", () => {
+    process.env.EXPO_PUBLIC_APP_VARIANT = "staff";
+    const props = navProps();
+    renderWithProviders(<LaunchScreen {...(props as never)} />);
+    expect(screen.getByText("Staff login")).toBeTruthy();
+    expect(screen.queryByText("Resident login")).toBeNull();
+    delete process.env.EXPO_PUBLIC_APP_VARIANT;
+  });
+
+  it("routes from the resident-only launch screen", () => {
+    const props = navProps();
+    renderWithProviders(<ResidentLaunchScreen {...(props as never)} />);
+    fireEvent.press(screen.getByText("Resident login"));
+    expect(props.navigation.navigate).toHaveBeenCalledWith("ResidentLogin");
+    expect(screen.queryByText("Staff login")).toBeNull();
+  });
+
+  it("routes from the staff-only launch screen", () => {
+    const props = navProps();
+    renderWithProviders(<StaffLaunchScreen {...(props as never)} />);
+    fireEvent.press(screen.getByText("Staff login"));
+    expect(props.navigation.navigate).toHaveBeenCalledWith("StaffLogin");
+    expect(screen.queryByText("Resident login")).toBeNull();
   });
 
   it("validates staff login and shows API errors", async () => {
