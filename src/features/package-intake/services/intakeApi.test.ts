@@ -186,6 +186,19 @@ describe("intakeApi", () => {
 
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { intakeId: "i1", packageId: "p1", shelfCode: "G-1" }));
     await expect(assignShelf("p1", "G-1", true)).resolves.toMatchObject({ shelfCode: "G-1" });
+    expect(fetchMock.mock.calls.at(-1)?.[1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ "Idempotency-Key": expect.any(String) }),
+      }),
+    );
+    fetchMock.mockRejectedValueOnce(new TypeError("network down"));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { intakeId: "i1", packageId: "p1", shelfCode: "G-1" }));
+    await expect(assignShelf("p1", "G-1", true)).resolves.toMatchObject({ shelfCode: "G-1" });
+    const retryKeys = fetchMock.mock.calls
+      .slice(-2)
+      .map((call) => (call[1] as { headers?: Record<string, string> }).headers?.["Idempotency-Key"]);
+    expect(retryKeys[0]).toBeTruthy();
+    expect(retryKeys[0]).toBe(retryKeys[1]);
     fetchMock.mockResolvedValueOnce(jsonResponse(400, { message: "full" }));
     await expect(assignShelf("p1", "G-1")).rejects.toThrow("full");
 
