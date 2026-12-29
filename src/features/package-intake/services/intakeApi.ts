@@ -309,18 +309,46 @@ export async function suggestShelf(
   return { shelfCode: body.shelfCode ?? body.ShelfCode ?? "" };
 }
 
+function newShelfIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `shelf-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+async function postAssignShelf(
+  packageId: string,
+  shelfCode: string,
+  isColdStorage: boolean,
+  idempotencyKey: string,
+): Promise<ConfirmIntakeResult> {
+  const response = await apiFetch(`${API}/packages/${encodeURIComponent(packageId)}/shelf`, {
+    method: "POST",
+    headers: {
+      ...(await authHeaders()),
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify({ shelfCode, isColdStorage }),
+  });
+  if (!response.ok) await readError(response, `Shelf assignment failed (${response.status})`);
+  return normalizeIntakeResult(await response.json());
+}
+
 export async function assignShelf(
   packageId: string,
   shelfCode: string,
   isColdStorage = false,
 ): Promise<ConfirmIntakeResult> {
-  const response = await apiFetch(`${API}/packages/${encodeURIComponent(packageId)}/shelf`, {
-    method: "POST",
-    headers: await authHeaders(),
-    body: JSON.stringify({ shelfCode, isColdStorage }),
-  });
-  if (!response.ok) await readError(response, `Shelf assignment failed (${response.status})`);
-  return normalizeIntakeResult(await response.json());
+  const idempotencyKey = newShelfIdempotencyKey();
+  try {
+    return await postAssignShelf(packageId, shelfCode, isColdStorage, idempotencyKey);
+  } catch (error) {
+    // A dropped response may still have committed. Retry once with the same key.
+    if (error instanceof TypeError) {
+      return postAssignShelf(packageId, shelfCode, isColdStorage, idempotencyKey);
+    }
+    throw error;
+  }
 }
 
 export async function approveCod(
