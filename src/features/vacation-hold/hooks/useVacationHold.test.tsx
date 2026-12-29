@@ -11,6 +11,12 @@ jest.mock("@/features/vacation-hold/services/vacationHoldApi", () => ({
 
 const holdApi = jest.requireMock("@/features/vacation-hold/services/vacationHoldApi");
 
+function utcDay(offsetDays: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + offsetDays);
+  return date.toISOString().slice(0, 10);
+}
+
 describe("useVacationHold", () => {
   beforeEach(() => {
     stubFetch();
@@ -31,8 +37,8 @@ describe("useVacationHold", () => {
   it("saves and cancels an active hold", async () => {
     holdApi.getVacationHold.mockResolvedValue({
       isActive: true,
-      startDate: "2026-12-22T00:00:00Z",
-      endDate: "2026-12-30T00:00:00Z",
+      startDate: `${utcDay(0)}T00:00:00Z`,
+      endDate: `${utcDay(5)}T00:00:00Z`,
     });
     holdApi.saveVacationHold.mockResolvedValue(undefined);
     holdApi.cancelVacationHold.mockResolvedValue(undefined);
@@ -60,8 +66,8 @@ describe("useVacationHold", () => {
 
     holdApi.getVacationHold.mockResolvedValue({
       isActive: true,
-      startDate: "2026-12-26T00:00:00Z",
-      endDate: "2026-12-31T00:00:00Z",
+      startDate: `${utcDay(0)}T00:00:00Z`,
+      endDate: `${utcDay(5)}T00:00:00Z`,
       towerWing: "A",
       flatNumber: "101",
     });
@@ -80,8 +86,8 @@ describe("useVacationHold", () => {
     const noSociety = renderHook(() => useVacationHold("res-1", ""));
     await waitFor(() => expect(noSociety.result.current.loading).toBe(false));
     act(() => {
-      noSociety.result.current.setStartDate("2026-12-26");
-      noSociety.result.current.setEndDate("2026-12-31");
+      noSociety.result.current.setStartDate(utcDay(0));
+      noSociety.result.current.setEndDate(utcDay(5));
     });
     await act(async () => {
       await noSociety.result.current.save();
